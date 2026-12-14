@@ -1,0 +1,6 @@
+# Secrets for scripts (the Supabase secret key). Never commit.
+scripts/.env
+.env
+.DS_Store
+# Personal notes for Claude (training and health context). Never commit.
+CLAUDE.local.md

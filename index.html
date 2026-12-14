@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Spotter</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+</head>
+<body>
+
+<!-- Shown while supabase-js restores a saved session, so the sign-in form never flashes. -->
+<div id="loading" class="loading" aria-live="polite">Loading…</div>
+
+<!-- SIGN IN -->
+<main id="signIn" class="signin" hidden>
+  <h1 class="wordmark">Spotter</h1>
+  <form id="signInForm" novalidate>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false" required>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <p id="signInError" class="form-error" role="alert" hidden></p>
+    <button id="signInBtn" type="submit" class="btn-primary">Sign in</button>
+  </form>
+</main>
+
+<!-- APP -->
+<div id="app" hidden>
+  <header>
+    <h1 class="wordmark">Spotter</h1>
+    <button id="signOutBtn" class="btn-quiet">Sign out</button>
+  </header>
+  <main id="main">
+    <!-- Temporary: proves sign-in and RLS work. Replaced by the Today screen. -->
+    <section class="placeholder">
+      <p>Signed in as <b id="whoEmail"></b></p>
+      <p id="connCheck">Checking the database…</p>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/core.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+-- =====================================================================
+-- Spotter: database schema
+-- Stores the training plan (what to do) and the workout log (what was
+-- done), so the app can show today's workout, pre-fill targets from the
+-- progression rule, and the coach chat can review the data weekly.
+--
+-- Safe to re-run in the Supabase SQL editor (if not exists, drop policy
+-- if exists, seed skips existing names). Convention, as in CalTal: each
+-- create table shows the full current shape; a column added later goes
+-- both in the create table and in an "alter table ... add column if not
+-- exists" line right under it, so existing databases catch up.
+--
+-- Security model:
+--   * RLS on every table; signed-in users see only their own rows.
+--   * exercises with user_id = NULL are a shared standard library,
+--     readable by any signed-in user, editable only via the SQL editor.
+--   * A row may only point at rows its owner can see (checked in the
+--     policies), so nobody can attach data to another user's plan or log.
+--   * Nothing is exposed to signed-out visitors (anon has no grants).
+-- Units: weights in pounds; times in seconds.
+--
+-- NOTE FOR THE COACH (plan SQL run in the SQL editor):
+--   user_id defaults to auth.uid(), which is NULL in the SQL editor, and
+--   user_id is NOT NULL on every table except exercises. Every insert into
+--   blocks, planned_sessions and planned_exercises must set user_id
+--   explicitly (look it up in Authentication -> Users). Only one block per
+--   user can be active: set the old one's is_active = false first.
+-- =====================================================================
+
+
+-- ---------------------------------------------------------------------
+-- exercises: the exercise library.
+-- measure: 'reps' (sets logged as reps) or 'time' (sets logged as
+-- duration_seconds, e.g. Plank). load_increment is how much weight to add
+-- when the progression rule says "go up". shoulder_note is a warning or
+-- cue the app shows with the exercise.
+-- ---------------------------------------------------------------------
+create table if not exists public.exercises (
+  id              uuid primary key default gen_random_uuid(),
+  user_id         uuid references auth.users(id) on delete cascade default auth.uid(),  -- null = standard
+  name            text not null,
+  equipment       text not null check (equipment in ('barbell','dumbbell','bodyweight','band','bike','other')),
+  pattern         text check (pattern in ('squat','hinge','lunge','push_horizontal','push_vertical','pull_horizontal','pull_vertical','arms','shoulders','core','calves','conditioning','mobility')),
+  measure         text not null default 'reps' check (measure in ('reps','time')),
+  per_side        boolean not null default false,   -- true = weight/reps logged per arm or leg
+  load_increment  numeric(5,2) not null default 5,
+  shoulder_note   text,
+  created_at      timestamptz not null default now()
+);
+-- One standard exercise per name (lets the seed below skip existing rows).
+create unique index if not exists exercises_standard_name on public.exercises (name) where user_id is null;
+
+
+-- ---------------------------------------------------------------------
+-- blocks: one row per training block (e.g. "Block 1", 5 weeks).
+-- Only one active block per user (enforced by the index below).
+-- ---------------------------------------------------------------------
+create table if not exists public.blocks (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  name        text not null,
+  start_date  date not null,
+  weeks       smallint not null check (weeks between 1 and 16),
+  is_active   boolean not null default true,
+  notes       text,
+  created_at  timestamptz not null default now()
+);
+create unique index if not exists blocks_one_active_per_user on public.blocks (user_id) where is_active;
+
+
+-- ---------------------------------------------------------------------
+-- planned_sessions: the template days in a block (e.g. "Full Body A" on
+-- Wednesday). day_of_week is ISO: 1 = Mon ... 7 = Sun; null = floating.
+-- ---------------------------------------------------------------------
+create table if not exists public.planned_sessions (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  block_id     uuid not null references public.blocks(id) on delete cascade,
+  label        text not null,
+  day_of_week  smallint check (day_of_week between 1 and 7),
+  is_optional  boolean not null default false,
+  sort_order   smallint not null default 0,
+  notes        text
+);
+
+
+-- ---------------------------------------------------------------------
+-- planned_exercises: what each planned day contains, in order.
+-- For measure = 'time' exercises, rep_min / rep_max are SECONDS
+-- (e.g. Plank 3 x 30-45 s).
+-- start_load is the first-session weight (per dumbbell for dumbbell work;
+-- null for bodyweight). After that the app derives targets from the log.
+-- target_rir is shown as a cue ("stop with 2 in the tank"); it is not
+-- used by the progression rule and effort is not logged per set.
+-- superset_group pairs exercises done alternately ('A', 'B', ...).
+-- ---------------------------------------------------------------------
+create table if not exists public.planned_exercises (
+  id                  uuid primary key default gen_random_uuid(),
+  user_id             uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  planned_session_id  uuid not null references public.planned_sessions(id) on delete cascade,
+  exercise_id         uuid not null references public.exercises(id),
+  sort_order          smallint not null default 0,
+  sets                smallint not null check (sets between 1 and 10),
+  rep_min             smallint not null check (rep_min > 0),
+  rep_max             smallint not null,
+  target_rir          smallint check (target_rir between 0 and 5),
+  start_load          numeric(6,2),
+  rest_seconds        smallint,
+  superset_group      text,
+  notes               text,
+  check (rep_max >= rep_min)
+);
+
+
+-- ---------------------------------------------------------------------
+-- sessions: each workout performed.
+-- planned_session_id links it to the plan (null for an ad-hoc workout).
+-- performed_on has no default: the app sends the LOCAL date (the
+-- database's current_date is UTC, which is tomorrow on a US evening).
+-- shoulder_pain (0-10, worst during the session) and session_rpe
+-- (1-10, how hard the whole workout was) are asked on the Finish screen;
+-- null means the session was not finished.
+-- ---------------------------------------------------------------------
+create table if not exists public.sessions (
+  id                  uuid primary key default gen_random_uuid(),
+  user_id             uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  planned_session_id  uuid references public.planned_sessions(id) on delete set null,
+  performed_on        date not null,
+  started_at          timestamptz not null default now(),
+  ended_at            timestamptz,
+  shoulder_pain       smallint check (shoulder_pain between 0 and 10),
+  session_rpe         smallint check (session_rpe between 1 and 10),
+  notes               text
+);
+create index if not exists sessions_user_date on public.sessions (user_id, performed_on desc);
+
+
+-- ---------------------------------------------------------------------
+-- sets: every set logged; the core data for progression and review.
+-- Each set is saved as soon as it is done, so nothing is lost mid-workout.
+-- started_at / completed_at come from the Start and Done taps: set length
+-- = completed_at - started_at; rest before a set = its started_at - the
+-- previous set's completed_at. started_at is null if Start was skipped.
+-- reps for measure = 'reps' exercises; duration_seconds for 'time'.
+-- weight_lbs is per dumbbell for dumbbell work; null for bodyweight.
+-- ---------------------------------------------------------------------
+create table if not exists public.sets (
+  id                   uuid primary key default gen_random_uuid(),
+  user_id              uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  session_id           uuid not null references public.sessions(id) on delete cascade,
+  exercise_id          uuid not null references public.exercises(id),
+  planned_exercise_id  uuid references public.planned_exercises(id) on delete set null,
+  set_number           smallint not null,
+  weight_lbs           numeric(6,2),
+  reps                 smallint check (reps >= 0),
+  duration_seconds     integer check (duration_seconds >= 0),
+  is_warmup            boolean not null default false,
+  started_at           timestamptz,
+  completed_at         timestamptz not null default now(),
+  check (reps is not null or duration_seconds is not null)
+);
+create index if not exists sets_session on public.sets (session_id);
+create index if not exists sets_user_exercise on public.sets (user_id, exercise_id, completed_at desc);  -- "what did I do last time?"
+
+
+-- =====================================================================
+-- Row Level Security
+-- Subqueries in a policy run under the user's own RLS, so
+-- "exists (select 1 from X where id = ...)" means "a row of X this user
+-- can see": their own, or a standard exercise.
+-- =====================================================================
+alter table public.exercises          enable row level security;
+alter table public.blocks             enable row level security;
+alter table public.planned_sessions   enable row level security;
+alter table public.planned_exercises  enable row level security;
+alter table public.sessions           enable row level security;
+alter table public.sets               enable row level security;
+
+-- exercises: read standard + own; write own only.
+drop policy if exists "exercises: read standard + own" on public.exercises;
+create policy "exercises: read standard + own" on public.exercises
+  for select to authenticated
+  using (user_id is null or user_id = (select auth.uid()));
+drop policy if exists "exercises: insert own" on public.exercises;
+create policy "exercises: insert own" on public.exercises
+  for insert to authenticated
+  with check (user_id = (select auth.uid()));
+drop policy if exists "exercises: update own" on public.exercises;
+create policy "exercises: update own" on public.exercises
+  for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+drop policy if exists "exercises: delete own" on public.exercises;
+create policy "exercises: delete own" on public.exercises
+  for delete to authenticated
+  using (user_id = (select auth.uid()));
+
+-- blocks: own rows.
+drop policy if exists "blocks: own rows" on public.blocks;
+create policy "blocks: own rows" on public.blocks
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- planned_sessions: own rows, in a block the user owns.
+drop policy if exists "planned_sessions: own rows" on public.planned_sessions;
+create policy "planned_sessions: own rows" on public.planned_sessions
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists (select 1 from public.blocks b where b.id = planned_sessions.block_id)
+  );
+
+-- planned_exercises: own rows, in the user's own planned session, using
+-- an exercise the user can see.
+drop policy if exists "planned_exercises: own rows" on public.planned_exercises;
+create policy "planned_exercises: own rows" on public.planned_exercises
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists (select 1 from public.planned_sessions ps where ps.id = planned_exercises.planned_session_id)
+    and exists (select 1 from public.exercises e where e.id = planned_exercises.exercise_id)
+  );
+
+-- sessions: own rows, linked (if at all) to the user's own plan.
+drop policy if exists "sessions: own rows" on public.sessions;
+create policy "sessions: own rows" on public.sessions
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and (sessions.planned_session_id is null
+         or exists (select 1 from public.planned_sessions ps where ps.id = sessions.planned_session_id))
+  );
+
+-- sets: own rows, in the user's own session, using an exercise the user
+-- can see, linked (if at all) to the user's own plan.
+drop policy if exists "sets: own rows" on public.sets;
+create policy "sets: own rows" on public.sets
+  for all to authenticated
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists (select 1 from public.sessions s where s.id = sets.session_id)
+    and exists (select 1 from public.exercises e where e.id = sets.exercise_id)
+    and (sets.planned_exercise_id is null
+         or exists (select 1 from public.planned_exercises pe where pe.id = sets.planned_exercise_id))
+  );
+
+-- Explicit API grants (auto-grant is off). Signed-in users only; anon gets nothing.
+grant select, insert, update, delete on
+  public.exercises, public.blocks, public.planned_sessions,
+  public.planned_exercises, public.sessions, public.sets
+to authenticated;
+
+
+-- =====================================================================
+-- Seed: standard exercise library (user_id = NULL).
+-- The SQL editor runs as an admin role, so these insert despite RLS.
+-- Re-running skips names that already exist; to change an existing
+-- standard exercise, write an update instead.
+-- Cycling is not logged in Spotter (Garmin records it).
+-- =====================================================================
+insert into public.exercises (user_id, name, equipment, pattern, measure, per_side, load_increment, shoulder_note) values
+  (null, 'Back Squat',                      'barbell',    'squat',           'reps', false, 5,   'Stands have no safeties: never grind a rep'),
+  (null, 'Goblet Squat',                    'dumbbell',   'squat',           'reps', false, 5,   null),
+  (null, 'Romanian Deadlift',               'barbell',    'hinge',           'reps', false, 5,   'Moderate load; stop if low back complains'),
+  (null, 'Barbell Hip Thrust',              'barbell',    'hinge',           'reps', false, 10,  null),
+  (null, 'Bulgarian Split Squat',           'dumbbell',   'lunge',           'reps', true,  5,   null),
+  (null, 'Walking Lunge',                   'dumbbell',   'lunge',           'reps', false, 5,   null),
+  (null, 'Flat Dumbbell Bench Press',       'dumbbell',   'push_horizontal', 'reps', false, 5,   'Stop 3+ reps short of failure; pain <=3/10'),
+  (null, 'Barbell Floor Press',             'barbell',    'push_horizontal', 'reps', false, 5,   'Stop 3+ reps short of failure; pain <=3/10'),
+  (null, 'Seated Dumbbell Overhead Press',  'dumbbell',   'push_vertical',   'reps', false, 5,   'Keep light; pain <=3/10'),
+  (null, 'One-Arm Dumbbell Row',            'dumbbell',   'pull_horizontal', 'reps', true,  5,   null),
+  (null, 'Barbell Bent-Over Row',           'barbell',    'pull_horizontal', 'reps', false, 5,   null),
+  (null, 'Chest-Supported Dumbbell Row',    'dumbbell',   'pull_horizontal', 'reps', false, 5,   null),
+  (null, 'Dumbbell Lateral Raise',          'dumbbell',   'shoulders',       'reps', false, 2.5, 'Very light only'),
+  (null, 'Dumbbell Curl',                   'dumbbell',   'arms',            'reps', false, 2.5, null),
+  (null, 'Hammer Curl',                     'dumbbell',   'arms',            'reps', false, 2.5, null),
+  (null, 'Dumbbell Triceps Kickback',       'dumbbell',   'arms',            'reps', true,  2.5, null),
+  (null, 'Lying Dumbbell Triceps Extension','dumbbell',   'arms',            'reps', false, 2.5, 'Avoid overhead variations'),
+  (null, 'Standing Calf Raise',             'dumbbell',   'calves',          'reps', false, 5,   null),
+  (null, 'Dead Bug',                        'bodyweight', 'core',            'reps', false, 0,   null),
+  (null, 'Plank',                           'bodyweight', 'core',            'time', false, 0,   null),
+  (null, 'Hip Mobility Warm-up',            'bodyweight', 'mobility',        'time', false, 0,   'Hip flexor stretch, 90/90, glute bridges, ~5 min')
+on conflict (name) where user_id is null do nothing;
