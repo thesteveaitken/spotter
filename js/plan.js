@@ -1,0 +1,46 @@
+// plan.js: loads the active block: its planned sessions and their planned exercises
+// (each with its exercise from the library embedded as `exercise`).
+
+let activeBlock = null;        // the user's active block, or null
+let plannedSessions = [];      // planned sessions of the active block, in sort_order
+let plannedBySession = new Map(); // planned_session_id -> planned exercises, in sort_order
+
+function resetPlanState() {
+  activeBlock = null;
+  plannedSessions = [];
+  plannedBySession = new Map();
+}
+
+const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; // index = ISO day - 1
+const dayName = dow => (dow ? DAY_NAMES[dow - 1] : 'Any day');
+
+async function loadPlan() {
+  resetPlanState();
+  const blocks = await must(sb.from('blocks').select('id, name, start_date, weeks, notes').eq('is_active', true).limit(1));
+  activeBlock = blocks[0] || null;
+  if (!activeBlock) return;
+  plannedSessions = await must(sb.from('planned_sessions')
+    .select('id, label, day_of_week, is_optional, sort_order, notes')
+    .eq('block_id', activeBlock.id).order('sort_order'));
+  if (!plannedSessions.length) return;
+  const rows = await must(sb.from('planned_exercises')
+    .select('id, planned_session_id, exercise_id, sort_order, sets, rep_min, rep_max, target_rir, start_load, rest_seconds, superset_group, notes, ' +
+            'exercise:exercises(id, name, equipment, pattern, measure, per_side, load_increment, shoulder_note)')
+    .in('planned_session_id', plannedSessions.map(s => s.id))
+    .order('sort_order'));
+  for (const s of plannedSessions) plannedBySession.set(s.id, []);
+  for (const r of rows) plannedBySession.get(r.planned_session_id).push(r);
+}
+
+// Every exercise id in the plan (for the history query).
+function planExerciseIds() {
+  const ids = new Set();
+  for (const list of plannedBySession.values()) for (const pe of list) ids.add(pe.exercise_id);
+  return [...ids];
+}
+
+// The planned session for a weekday (ISO), if any.
+const sessionForDow = dow => plannedSessions.find(s => s.day_of_week === dow) || null;
+
+// Days from today until the next `dow` (0 = today).
+const daysUntilDow = dow => (dow - isoDow(new Date()) + 7) % 7;

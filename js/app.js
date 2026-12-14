@@ -19,23 +19,12 @@ function showApp(sessionUser) {
   show($('app'));
   if (firstLoad) {
     // Token refreshes also fire auth events; only reload data for a new user.
-    // When screens arrive, each file gets a reset...State() called here, so one
-    // person's data never shows for the next.
-    $('whoEmail').textContent = user.email || '';
-    connectionCheck();
-  }
-}
-
-// Temporary: one read through RLS to prove the keys, sign-in and policies work.
-// Expect 21 standard exercises. Removed when the Today screen arrives.
-async function connectionCheck() {
-  const el = $('connCheck');
-  try {
-    const rows = await must(sb.from('exercises').select('id').is('user_id', null));
-    el.textContent = `Database OK: ${rows.length} standard exercises.`;
-  } catch (e) {
-    console.error(e);
-    el.textContent = `Database check failed: ${e.message || e}`;
+    // Each file clears its own state, so one person's data never shows for the next.
+    // New per-user state goes in that file's reset function.
+    resetPlanState();
+    resetProgressionState();
+    resetWorkoutState();
+    loadWorkoutView();
   }
 }
 

@@ -1,50 +1,46 @@
-/* Spotter: PLACEHOLDER styling. Plain and neutral until the design round picks
-   Spotter's own look. Keep the accessibility rules below whatever the look becomes:
-   AA contrast, visible focus, 16px+ inputs (no iOS zoom), reduced motion. */
+/* Spotter: instrument panel, dark by default (see CLAUDE.md, Design direction).
+   One signal colour for anything active. Every number in IBM Plex Mono.
+   Accessibility: AA contrast, visible focus, 16px+ inputs (no iOS zoom), reduced motion. */
 :root {
-  color-scheme: light dark;
-  --bg: #f4f4f5;
-  --bg-card: #ffffff;
-  --border: #d4d4d8;
-  --text: #18181b;
-  --text-dim: #52525b;
-  --primary: #18181b;
-  --on-primary: #ffffff;
-  --danger: #b91c1c;
-  --focus: #2563eb;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111113;
-    --bg-card: #1c1c1f;
-    --border: #3f3f46;
-    --text: #f4f4f5;
-    --text-dim: #a1a1aa;
-    --primary: #f4f4f5;
-    --on-primary: #111113;
-    --danger: #f87171;
-    --focus: #60a5fa;
-  }
+  color-scheme: dark;
+  --ground: #0E1113;
+  --panel: #161A1D;
+  --panel-line: #222A30;
+  --control: #1E2428;
+  --control-line: #2A3137;
+  --text: #E8ECEF;
+  --dim: #9BA6AF;
+  --signal: #6EE7C8;
+  --on-signal: #0B1F1A;
+  --warn: #F5B54A;          /* second colour: over rest, guard notes (always with text) */
+  --danger: #FF8A8A;
+  --font: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
 }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; }
 body {
-  background: var(--bg);
+  background: var(--ground);
   color: var(--text);
-  font: 17px/1.45 var(--font);
+  font: 16px/1.45 var(--font);
   -webkit-text-size-adjust: 100%;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { opacity: 0.6; cursor: default; }
 
-.loading { padding: 40vh 0 0; text-align: center; color: var(--text-dim); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dim { color: var(--dim); }
+.label { margin: 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.pad { padding: 16px; }
+.pad-x { padding: 0 4px; margin: 20px 0 8px; }
+.loading { padding: 40vh 0 0; text-align: center; color: var(--dim); }
+.wordmark { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: 0.02em; }
 
-.wordmark { font-size: 1.4rem; margin: 0; letter-spacing: 0.01em; }
-
-/* Sign in */
+/* ---------- Sign in ---------- */
 .signin { max-width: 380px; margin: 0 auto; padding: 18vh 20px 40px; }
 .signin .wordmark { font-size: 2rem; margin-bottom: 28px; }
 .signin form { display: flex; flex-direction: column; }
@@ -54,57 +50,150 @@ input {
   font-size: 17px; /* 16px+ so iOS does not zoom on focus */
   min-height: 52px;
   padding: 0 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-line);
   border-radius: 10px;
-  background: var(--bg-card);
+  background: var(--control);
   color: var(--text);
 }
 .form-error { color: var(--danger); margin: 14px 0 0; }
 
-/* Buttons: big targets, one-handed */
-button { font: inherit; cursor: pointer; }
-button:disabled { opacity: 0.6; cursor: default; }
+/* ---------- Buttons ---------- */
 .btn-primary {
-  margin-top: 24px;
-  min-height: 56px;
+  width: 100%;
+  min-height: 64px;
   border: 0;
-  border-radius: 12px;
-  background: var(--primary);
-  color: var(--on-primary);
-  font-weight: 700;
-  font-size: 1.1rem;
+  border-radius: 16px;
+  background: var(--signal);
+  color: var(--on-signal);
+  font-weight: 600;
+  font-size: 1.25rem;
 }
+.signin .btn-primary { margin-top: 24px; min-height: 56px; }
 .btn-quiet {
   min-height: 44px;
   padding: 0 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-line);
   border-radius: 10px;
   background: transparent;
-  color: var(--text);
 }
 
-/* App shell */
+/* ---------- App shell ---------- */
 header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 10px 16px;
 }
-main#main { max-width: 640px; margin: 0 auto; padding: 16px; }
-.placeholder p { margin: 0 0 10px; }
+main#main { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
 
-/* Toast */
+/* Session picker: a horizontal row of chips */
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  background: var(--panel);
+  text-align: left;
+}
+.chip-day { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.chip-label { font-size: 15px; font-weight: 500; white-space: nowrap; }
+.chip.on { border-color: var(--signal); background: var(--control); }
+.chip.on .chip-day { color: var(--signal); }
+
+/* Panels */
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  padding: 16px;
+}
+.panel p { margin: 6px 0 0; }
+.panel-title { margin: 4px 0 0; font-size: 26px; font-weight: 600; }
+
+/* Session header */
+.session-head { padding: 4px 4px 12px; }
+.session-head p { margin: 0; }
+.session-title { margin: 2px 0 4px; font-size: 26px; font-weight: 600; line-height: 1.2; }
+.session-meta { display: flex; justify-content: space-between; gap: 12px; color: var(--dim); }
+.session-meta .num { color: var(--text); }
+
+/* Exercise list */
+.ex-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.ex {
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.ex p { margin: 4px 0 0; font-size: 14px; }
+.ex-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ex-name { font-size: 17px; font-weight: 600; line-height: 1.25; }
+.tag {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--signal);
+  min-width: 2em;
+}
+.per { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.ex-target { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 6px; font-size: 20px; }
+.ex-target .num { font-weight: 600; }
+.ex-target .at, .ex-target .unit { font-size: 14px; color: var(--dim); }
+.rest { font-size: 14px; color: var(--dim); white-space: nowrap; }
+.rest .num { font-weight: 400; color: var(--dim); }
+.ex-last { color: var(--dim); }
+.ex-last .num { color: var(--text); }
+.ex-cue { color: var(--dim); }
+.ex-flag { color: var(--warn); }
+
+/* Rows (rest-day list) */
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.row-btn {
+  width: 100%;
+  min-height: 60px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 10px 14px;
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  background: var(--panel);
+  text-align: left;
+}
+.row-main { font-size: 17px; font-weight: 600; }
+.row-sub { font-size: 14px; color: var(--dim); }
+
+/* Start bar: pinned to the bottom, within thumb reach */
+.start-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--ground) 70%, transparent);
+}
+.start-bar .btn-primary { display: block; max-width: 608px; margin: 0 auto; }
+
+/* ---------- Toast ---------- */
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(24px + env(safe-area-inset-bottom));
+  bottom: calc(100px + env(safe-area-inset-bottom));
   transform: translate(-50%, 20px);
   max-width: calc(100% - 32px);
   padding: 12px 16px;
   border-radius: 10px;
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--text);
+  color: var(--ground);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s, transform 0.2s;

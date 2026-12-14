@@ -21,7 +21,14 @@ Sibling app: **CalTal** (calorie/macro tracker, Supabase backend, Google sign-in
 ## Run and files
 - **Local:** from the project folder, `python3 -m http.server 8001`, open http://localhost:8001 (8001 so it can run beside CalTal on 8000). Hard-refresh after edits.
 - Project ref `tfmxdbxgqxahsgxckqpl`; URL and publishable key are in `js/core.js`.
-- `index.html` (markup), `styles.css` (placeholder look until the design round), `js/core.js` (client, helpers, state, toast; loaded first), `js/app.js` (sign-in, sign-out, start-up; loaded last). New screen files go between them.
+- `index.html` (markup), `styles.css` (instrument-panel tokens), then scripts in this order:
+  - `js/core.js`: client, helpers (`$`, `show`, `must`, `withBusy`, `newId`, `ymd`, `isoDow`, `dayStart`, `addDays`, `fmtDate`), toast.
+  - `js/plan.js`: `loadPlan()`: active block, `plannedSessions`, `plannedBySession` (planned exercises with `exercise` embedded).
+  - `js/progression.js`: `loadHistory()` / `setHistory()` and `targetsFor(pe)` (the progression rule), plus number formatting. `setHistory` is split out so the rule can be tested without a database.
+  - `js/workout.js`: the workout view (session chips, rest-day panel, exercise rows, duration estimate, Start bar).
+  - `js/app.js`: sign-in, sign-out, start-up; calls every `reset…State()` on a new user. Loaded last.
+- App rules from the Block 1 review: in a superset, go A1 → A2 with no rest, then rest the last member's `rest_seconds`; mobility exercises at their max time show no "ask the coach" note; a weekday with no planned session shows a rest-day panel with what's next, and any session can be started today.
+- The duration estimate (4 s/rep, 20 s setup per set, rests, 60 s changeover) is rough; recalibrate from real session times once there are some.
 
 ## Supabase setup status
 - [ ] Spotter project created (Data API on; auto-grant new tables OFF; auto-RLS ON)
@@ -29,7 +36,7 @@ Sibling app: **CalTal** (calorie/macro tracker, Supabase backend, Google sign-in
 - [x] Steve's user created (Authentication → Users → Add user, Auto Confirm)
 - [x] "Allow new users to sign up" turned OFF (Authentication → Sign In / Providers, top section; do NOT disable the Email provider itself)
 - [ ] Site URL set to the Pages address; `http://localhost:8001/**` added to Redirect URLs (only needed for emailed links and Google sign-in; password sign-in works without it)
-- [ ] Block 1 plan loaded (the coach chat will supply SQL inserts). The SQL editor has no `auth.uid()`, so every insert must set `user_id` explicitly (see the note at the top of `schema.sql`).
+- [x] Block 1 plan loaded (2026-12-14: 4 sessions, 24 planned exercises) (the coach chat will supply SQL inserts). The SQL editor has no `auth.uid()`, so every insert must set `user_id` explicitly (see the note at the top of `schema.sql`).
 
 Steve may open Spotter to friends later. The schema is already multi-user (every row has `user_id`, per-user RLS). Don't build anything that assumes a single user.
 
@@ -65,20 +72,50 @@ Guards:
 
 ## Screens (mobile-first; used mid-workout, one-handed, sweaty)
 1. **Sign in:** email + password; session persists.
-2. **Today (workout overview):** picks the planned session for today's weekday from the active block. Allow choosing another planned session, or starting an ad-hoc session. Lists exercises in order with target sets × reps (or seconds) @ load, superset pairing, any `shoulder_note`, and an estimated duration (sets, reps and `rest_seconds`). Starting the workout creates the `sessions` row.
-3. **Set by set:** walks through the workout one set at a time, in order; supersets alternate (A1, A2, rest, A1, A2 …).
+2. **Workout view (one day):** one planned session for any date: today, past or future. Opens on today's planned session (today's weekday from the active block). Allow choosing another planned session, or starting an ad-hoc session. Lists exercises in order with target sets × reps (or seconds) @ load, superset pairing, any `shoulder_note`, and an estimated duration (sets, reps and `rest_seconds`). Past days show what was done against the plan; future days show targets labelled "if done next" (progression depends on the next session). Only today's has **Start workout**, which creates the `sessions` row.
+3. **Live workout (set by set):** walks through the workout one set at a time, in order; supersets alternate (A1, A2, rest, A1, A2 …).
+   - Timers: **workout** (small, always visible), **set** (dominant while lifting), **rest** (dominant while resting, against `rest_seconds`). **One dominant readout per state**; anything that clutters goes behind a tap.
+   - After Done, the screen shows the set just done **and** the next set, both editable.
    - The current set shows large: "Set 2 of 3: 40 lb × 10", the `target_rir` cue, the `shoulder_note`, and last session's results. Per-side exercises are labelled "per arm/leg".
    - Weight and reps (or seconds) default to the progression targets and can be changed with large +/− steppers (weight by `load_increment`) **at any time: before, during the set, or during rest**.
    - One big button per set: **Start set** → (lifting) → **Done**. Done saves the set immediately (`started_at`, `completed_at`). Done is always tappable, so forgetting Start still saves the set (`started_at` null). For time exercises the Start→Done timer is the measurement (editable after).
    - **Rest:** after Done, a rest timer counts up against `rest_seconds`, and the screen shows the **next set** (exercise, weight, reps), editable. Tapping Start set ends the rest.
    - Warm-up toggle on a set (`is_warmup`; excluded from progression). Editing or removing a logged set is possible.
 4. **Finish:** shoulder pain 0–10 and session RPE 1–10 (both required, one tap each), optional notes, save (sets `ended_at`).
-5. **History (simple):** past sessions by date; tap for sets. Per-exercise "recent sessions" view. No charts in v1.
+5. **History (simple):** past sessions by date; tapping one opens the workout view for that day. Per-exercise "recent sessions" view later. No charts in v1.
+6. **Plan overview (calendar):** each week of the active block with its planned days (incl. optional ones) and status: done, missed, upcoming. **Shifting happens by doing** (decided 2026-12-14): a planned session counts as done if it was logged any day that ISO week, and shows on the day it was actually done. No stored schedule or moves (that would be a new table and plan editing; add only if Steve wants to rearrange ahead of time).
 
-Design: big tap targets, minimal typing, fast load, readable at arm's length on a phone in a home gym (possibly dim). Spotter's own look, to be chosen in a short design round (2–3 directions on Today and the set screen) before the screens are built. Keep CalTal's accessibility rules: WCAG AA contrast, visible focus, labelled icon buttons, pinch-zoom on, 16px+ inputs, `prefers-reduced-motion`; plain, factual copy (no cheerleading, no scolding).
+What gets logged where: anything with weights or reps → Spotter; cardio (spin, rides) → Garmin only. An optional day like "arms + easy spin" logs the arms in Spotter, the spin in Garmin.
+
+Build order: live workout mock-up → workout view (today) → live workout → finish → history → plan overview.
+
+Design direction (decided 2026-12-14): **instrument panel**, **dark by default**. Calm, precise panels; the active timer borrows scoreboard scale, everything else panel-sized. Approved starting point: the live-workout mock-up (https://claude.ai/artifact/F3nEpJ4uKm6HqgnU4YbnwL: Ready / Lifting / Resting).
+- Tokens: ground `#0E1113`, panel `#161A1D` (border `#222A30`), control `#1E2428` (border `#2A3137`), text `#E8ECEF`, dim `#9BA6AF`, signal (mint) `#6EE7C8` with `#0B1F1A` text on it; one signal colour for anything active.
+- Fonts: IBM Plex Sans (words), IBM Plex Mono (every number). Small labels uppercase, letter-spaced.
+- Dominant readout per state: Ready = target weight × reps (72px); Lifting = set timer (120px); Resting = rest timer (~104px) with a bar toward `rest_seconds`. Workout time small top-left; 7-segment exercise progress bar; overview button top-right.
+- Rest past `rest_seconds`: keeps counting and shows "+0:15 over" in a second colour (text, not colour alone); no sound or vibration for now. Timed sets use the Lifting layout with "of 0:45". Big tap targets, minimal typing, fast load, readable at arm's length on a phone in a home gym (possibly dim). Keep CalTal's accessibility rules: WCAG AA contrast, visible focus, labelled icon buttons, pinch-zoom on, 16px+ inputs, `prefers-reduced-motion`; plain, factual copy (no cheerleading, no scolding).
 
 ## Out of scope for v1
 Plan editor, charts, Garmin integration, progress photos, Google sign-in, social/friend features, offline sync (nice later; don't block on it).
+
+## Next steps (as of 2026-12-14; tick as done)
+**Phase 1: get Block 1 in and build the workout view** (manual coach steps for now)
+- [x] Steve: coach Project created on claude.ai, project instructions added.
+- [x] Steve: add project knowledge: the training context (main copy now lives in the Project; `CLAUDE.local.md` keeps only what the app needs) and `supabase/schema.sql` (one-off upload; dropped once the coach reads the database directly).
+- [x] Steve: ask the coach for Block 1 as SQL (rules: explicit `user_id`, exercises by name, ISO days, timed exercises in seconds, one transaction, one active block); run it in the SQL editor; run the check query.
+- [ ] Claude: build the workout view (today) against the real plan, then live workout, finish, history, plan overview.
+
+**Phase 2: the coach connects directly** (assumes the coach runs in Claude Desktop on Steve's Mac; local connectors don't work from phone or web)
+- [ ] Claude: `supabase/coach_role.sql`: a `coach` login scoped by RLS to the user in a `coach_links` table (no ids or secrets in the repo). Plans: read/add/change; delete only `planned_exercises`; blocks retired with `is_active = false`. `exercises`: read; add own. `sessions`/`sets`: read only.
+- [ ] Steve: run it; set the coach password in the SQL editor (kept only in Claude Desktop's config); add his `coach_links` row.
+- [ ] Claude: Spotter backup script (like CalTal's `scripts/backup.py`, weekly via launchd). Steve: put the Spotter secret key in `scripts/.env` (never in the repo or chat).
+- [ ] Steve: create a Garmin Personal API key (Garmin Connect web → Personal API Key, 1-year expiry; calendar reminder to renew).
+- [ ] Claude: choose and read the code of a Garmin MCP server (personal-API-key based) and a Postgres MCP server that allows writes; write the Claude Desktop config steps. Steve: install.
+- [ ] Test: the coach reads Spotter, writes a plan change, reads Garmin.
+
+**Phase 3: later**
+- [ ] CalTal read-only coach login (scoped to Steve; check `daily_totals` is `security_invoker` so it can't bypass RLS).
+- [ ] Supabase Site URL + `http://localhost:8001/**` redirect (needed only for emailed links / Google sign-in).
 
 ## Later (noted, not decided)
 - **Warm-up sets:** the app could suggest ramp-up sets for barbell lifts (e.g. 50% × 8, 75% × 4), or the coach could write them into the plan. For v1 Steve adds warm-ups himself with the warm-up toggle.

@@ -19,6 +19,13 @@ const ymd = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate(
 function todayStr() { return ymd(new Date()); }
 // ISO weekday (1 = Mon ... 7 = Sun), as planned_sessions.day_of_week uses. JS getDay() is 0 = Sun.
 const isoDow = d => d.getDay() || 7;
+const dayStart = dateStr => new Date(dateStr + 'T00:00:00'); // local midnight
+function addDays(dateStr, n) {
+  const d = dayStart(dateStr);
+  d.setDate(d.getDate() + n);
+  return ymd(d);
+}
+const fmtDate = dateStr => dayStart(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); // "Dec 16"
 
 // A new row id made in the browser, so the app knows a new row's id without reading it back.
 // The fallback is for plain-http pages (a phone testing against the Mac's LAN address), which lack randomUUID.
