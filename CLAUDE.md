@@ -101,12 +101,17 @@ Design direction (decided 2026-12-14): **instrument panel**, **dark by default**
 ## Out of scope for v1
 Plan editor, charts, Garmin integration, progress photos, Google sign-in, social/friend features, offline sync (nice later; don't block on it).
 
-## Next steps (as of 2026-12-14; tick as done)
-**Phase 1: get Block 1 in and build the workout view** (manual coach steps for now)
+## Next steps (as of 2026-12-14 evening; tick as done)
+**Phase 1: get Block 1 in and build the app** (manual coach steps for now)
 - [x] Steve: coach Project created on claude.ai, project instructions added.
 - [x] Steve: add project knowledge: the training context (main copy now lives in the Project; `CLAUDE.local.md` keeps only what the app needs) and `supabase/schema.sql` (one-off upload; dropped once the coach reads the database directly).
 - [x] Steve: ask the coach for Block 1 as SQL (rules: explicit `user_id`, exercises by name, ISO days, timed exercises in seconds, one transaction, one active block); run it in the SQL editor; run the check query.
-- [ ] Claude: build the workout view (today) against the real plan, then live workout, finish, history, plan overview.
+- [x] Claude: workout view (today), live workout (v2: resume, workout list, skip/jump, edit/remove sets, discard), Finish, History (read-only past workouts; resume unfinished ones), app icons + manifest, logo, header menu. All pushed (last commit `b957cbf`) and tested in headless Chrome with a fake client; not yet used for a real workout.
+- [ ] **Steve: next up.** Hard-refresh https://thesteveaitken.github.io/spotter on the phone (add it to the home screen), run Wednesday's Full Body A for real, and note anything clunky. Try: leaving mid-workout and coming back (resume), the list (top right in the workout), editing a set, Finish. Clear any test workouts first with `delete from public.sessions where performed_on = '<date>';` (sets go with them).
+- [ ] Claude: fix whatever the first real workout turns up.
+- [ ] Claude: **plan overview (calendar)**: propose first (talk it through with Steve), then build. Each week of the active block with its planned days (incl. optional) marked done / missed / upcoming; "shifting happens by doing" (see Screens 6). Add it to the header menu as "Plan".
+- [ ] Claude: warm-up toggle on a set (in the spec under Screens 3, not built yet: every set is saved with `is_warmup = false`).
+- [ ] Claude: once a few real sessions exist, recalibrate the duration estimate (`SEC_PER_REP`, `SET_SETUP`, `CHANGEOVER` in `js/workout.js`; Wed currently estimates ~25 min against the coach's ~45).
 
 **Phase 2: the coach connects directly** (assumes the coach runs in Claude Desktop on Steve's Mac; local connectors don't work from phone or web)
 - [ ] Claude: `supabase/coach_role.sql`: a `coach` login scoped by RLS to the user in a `coach_links` table (no ids or secrets in the repo). Plans: read/add/change; delete only `planned_exercises`; blocks retired with `is_active = false`. `exercises`: read; add own. `sessions`/`sets`: read only.
