@@ -3,8 +3,18 @@
 // can be picked and started today ("shifting happens by doing").
 
 let selectedSessionId = null; // planned session shown; null = today's rest-day panel
+let todaySessions = [];       // today's performed sessions: an open one is resumed, finished ones show "done today"
+let resumeDismissed = null;   // id of an open session the person left with "Back to plan" (don't auto-resume it again)
 
-function resetWorkoutState() { selectedSessionId = null; }
+function resetWorkoutState() {
+  selectedSessionId = null;
+  todaySessions = [];
+  resumeDismissed = null;
+}
+
+// Today's unfinished workout (no shoulder pain recorded yet) for a session of the active plan.
+const openSessionToday = () => todaySessions.find(s => s.shoulder_pain == null && plannedBySession.has(s.planned_session_id)) || null;
+const doneToday = plannedSessionId => todaySessions.some(s => s.shoulder_pain != null && s.planned_session_id === plannedSessionId);
 
 const SEC_PER_REP = 4;    // estimate: time per rep
 const SET_SETUP = 20;     // estimate: getting into position, per set
@@ -14,14 +24,29 @@ async function loadWorkoutView() {
   const body = $('workoutBody');
   body.innerHTML = '<p class="dim pad">Loading…</p>';
   show($('startBar'), false);
+  let open = null;
   try {
     await loadPlan();
-    await loadHistory(planExerciseIds());
+    todaySessions = await must(sb.from('sessions')
+      .select('id, planned_session_id, performed_on, started_at, shoulder_pain')
+      .eq('performed_on', todayStr()).order('started_at', { ascending: false }));
+    open = openSessionToday();
+    // The open workout's own sets must not count as "last time" for its targets.
+    await loadHistory(planExerciseIds(), open?.id);
   } catch (e) {
     console.error(e);
     body.innerHTML = '<p class="form-error pad">Could not load the plan. Reload to try again.</p>';
     return;
   }
+  if (open && !live && resumeDismissed !== open.id) {
+    try {
+      if (await resumeLive(open)) return;
+    } catch (e) {
+      console.error(e);
+      showToast('Could not reopen the workout in progress.');
+    }
+  }
+  if (open) selectedSessionId = open.planned_session_id;
   if (!plannedSessions.some(s => s.id === selectedSessionId)) {
     selectedSessionId = sessionForDow(isoDow(new Date()))?.id ?? null;
   }
@@ -50,7 +75,7 @@ function renderWorkout() {
   const targets = new Map(list.map(pe => [pe.id, targetsFor(pe)]));
   const until = s.day_of_week ? daysUntilDow(s.day_of_week) : null;
   const when = until === 0 ? 'today' : until == null ? '' : `next: ${relDays(until)}`;
-  const meta = [dayName(s.day_of_week), when, s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
+  const meta = [dayName(s.day_of_week), when, s.is_optional ? 'optional' : '', doneToday(s.id) ? 'done today' : ''].filter(Boolean).join(' · ');
 
   body.innerHTML = `
     <section class="session-head">
@@ -61,7 +86,17 @@ function renderWorkout() {
     </section>
     <ol class="ex-list">${list.map(pe => exerciseRow(pe, targets.get(pe.id), list)).join('')}</ol>`;
 
-  $('startBtn').textContent = until === 0 ? 'Start workout' : 'Start it today';
+  $('startBtn').textContent = doneToday(s.id) ? 'Start again' : until === 0 ? 'Start workout' : 'Start it today';
+  show($('startBar'));
+  showResumeBar();
+}
+
+// A workout left open today: the Start bar becomes "Resume", whatever is shown.
+function showResumeBar() {
+  const open = openSessionToday();
+  if (!open || live) return;
+  const label = plannedSessions.find(p => p.id === open.planned_session_id)?.label || 'workout';
+  $('startBtn').textContent = `Resume ${label}`;
   show($('startBar'));
 }
 
@@ -87,6 +122,7 @@ function renderRestDay() {
       ${upcoming.map(x => row(x.s, `${dayName(x.s.day_of_week)} · ${relDays(x.until)}`)).join('')}
       ${floating.map(s => row(s, 'Any day')).join('')}
     </ul>`;
+  showResumeBar();
 }
 
 function renderSessionPicker() {
@@ -180,6 +216,17 @@ $('main').addEventListener('click', ev => {
   if (b) selectSession(b.dataset.session || null);
 });
 
-$('startBtn').addEventListener('click', () => {
-  if (selectedSessionId) startLive(selectedSessionId);
+$('startBtn').addEventListener('click', async () => {
+  const open = openSessionToday();
+  if (open) {
+    resumeDismissed = null;
+    try {
+      if (!(await resumeLive(open))) showToast('Could not reopen the workout in progress.');
+    } catch (e) {
+      console.error(e);
+      showToast('Could not reopen the workout in progress.');
+    }
+  } else if (selectedSessionId) {
+    startLive(selectedSessionId);
+  }
 });

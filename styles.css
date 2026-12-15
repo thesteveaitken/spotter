@@ -344,3 +344,83 @@ body.live main#main { padding-bottom: 0; }
 }
 .sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
 .sheet-actions .btn-quiet { min-height: 64px; }
+
+/* ---------- Workout list (sheet) ---------- */
+.btn-small {
+  min-width: 60px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 10px;
+  background: var(--control);
+  font-weight: 600;
+}
+.btn-link {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.danger { color: var(--danger); }
+.sheet.tall { max-height: 92dvh; overflow-y: auto; gap: 12px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet-head .live-name { margin: 0; }
+.sheet > p { margin: 0; }
+.list-exs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.list-ex {
+  padding: 10px 12px;
+  border: 1px solid var(--panel-line);
+  border-radius: 12px;
+  background: var(--ground);
+}
+.list-ex.cur { border-color: var(--signal); }
+.list-ex-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.list-ex-name { font-weight: 600; line-height: 1.25; }
+.list-ex-btns { display: flex; gap: 6px; flex: 0 0 auto; }
+.chip-sets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip-set {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--control-line);
+  font-family: var(--mono);
+  font-size: 14px;
+  color: var(--dim);
+}
+.chip-set.cur { border: 1px solid var(--signal); color: var(--text); }
+.chip-set.done { border: 1px solid var(--control-line); background: var(--control); color: var(--text); min-height: 44px; }
+.chip-set.skipped { font-family: inherit; font-size: 13px; }
+.list-foot { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.list-foot .btn-quiet { min-height: 56px; }
+
+/* ---------- Finish ---------- */
+.finish-q .label { margin: 0 0 10px; }
+.scale { display: grid; gap: 4px; }
+.scale.s11 { grid-template-columns: repeat(11, 1fr); }
+.scale.s10 { grid-template-columns: repeat(10, 1fr); }
+.scale-btn {
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--control);
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 600;
+}
+.scale-btn.on { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
+.scale-ends { display: flex; justify-content: space-between; margin: 6px 0 0; font-size: 13px; color: var(--dim); }
+.notes-wrap { display: flex; flex-direction: column; gap: 6px; }
+.notes-wrap textarea {
+  font: inherit;
+  font-size: 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--control);
+  color: var(--text);
+  resize: vertical;
+}

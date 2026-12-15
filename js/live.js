@@ -6,8 +6,9 @@
 // Zones, top to bottom and the same in every phase: top bar, progress, exercise panel
 // (with its weight/reps controls), readout, context line (previous set / last
 // session), buttons (main action + square secondary).
-// Each set is saved the moment it is done; a failed save is retried.
-// Step 1 of 2: resuming after a reload, the overview list and Finish come next.
+// Each set is saved the moment it is done; a failed save is retried. A workout left
+// open (no Finish yet) is resumed from its saved sets. The list sheet jumps to or
+// skips exercises and edits done sets; Finish records shoulder pain, effort, notes.
 
 let live = null;          // the workout in progress (see startLive), or null
 let liveTicker = null;    // interval that redraws the clocks
@@ -78,19 +79,66 @@ async function startLive(plannedSessionId) {
       showToast('Could not start. Try again.');
       return;
     }
-    live = {
+    enterLive({
       sessionId, label: ps.label, list, startedAt: startedAt.getTime(),
       slots: buildSlots(list), idx: 0, prevIdx: null, phase: 'between',
-      setStartedAt: null, restStartedAt: null, restTarget: 0, editing: null, lastRetry: 0,
-    };
-    document.body.classList.add('live');
-    show($('view-workout'), false);
-    show($('view-live'));
-    window.scrollTo(0, 0);
-    renderLive();
-    liveTicker = setInterval(tick, 250);
-    keepAwake();
+      setStartedAt: null, restStartedAt: null, restTarget: 0,
+    });
   });
+}
+
+function enterLive(state) {
+  live = { editing: null, lastRetry: 0, finish: { pain: null, rpe: null, notes: '' }, ...state };
+  document.body.classList.add('live');
+  show($('view-workout'), false);
+  show($('view-live'));
+  window.scrollTo(0, 0);
+  renderLive();
+  clearInterval(liveTicker);
+  liveTicker = setInterval(tick, 250);
+  keepAwake();
+}
+
+// Reopen an unfinished workout from its saved sets (after a reload, or "Resume").
+// Returns false if its planned session isn't in the active plan.
+async function resumeLive(session) {
+  const ps = plannedSessions.find(p => p.id === session.planned_session_id);
+  const list = plannedBySession.get(session.planned_session_id) || [];
+  if (!ps || !list.length) return false;
+  const rows = (await must(sb.from('sets')
+    .select('id, session_id, planned_exercise_id, set_number, weight_lbs, reps, duration_seconds, started_at, completed_at')
+    .eq('session_id', session.id))).filter(r => r.session_id === session.id);
+  const slots = buildSlots(list);
+  for (const r of rows) {
+    const s = slots.find(x => x.pe.id === r.planned_exercise_id && x.setNo === r.set_number && x.status === 'pending');
+    if (!s) continue;
+    Object.assign(s, {
+      id: r.id, status: 'saved',
+      weight: r.weight_lbs == null ? null : Number(r.weight_lbs),
+      amount: s.timed ? r.duration_seconds : r.reps,
+      startedAt: r.started_at ? Date.parse(r.started_at) : null,
+      completedAt: Date.parse(r.completed_at),
+    });
+  }
+  // A weight changed mid-exercise carries on to that exercise's remaining sets.
+  for (const pe of list) {
+    const done = slots.filter(x => x.pe === pe && x.status === 'saved');
+    const lastW = done.length ? done[done.length - 1].weight : undefined;
+    if (lastW !== undefined) for (const x of slots) if (x.pe === pe && x.status === 'pending') x.weight = lastW;
+  }
+  let prevIdx = null;
+  slots.forEach((x, i) => { if (x.status === 'saved' && (prevIdx == null || x.completedAt > slots[prevIdx].completedAt)) prevIdx = i; });
+  const state = {
+    sessionId: session.id, label: ps.label, list, slots, startedAt: Date.parse(session.started_at),
+    prevIdx, idx: -1, phase: 'between', setStartedAt: null,
+    restStartedAt: prevIdx != null ? slots[prevIdx].completedAt : null, restTarget: 0,
+  };
+  live = state; // nextPending / restAfter read `live`
+  state.idx = nextPending(prevIdx ?? -1);
+  if (state.idx < 0) state.phase = 'finish';
+  else if (prevIdx != null) state.restTarget = restBetween(prevIdx, state.idx);
+  enterLive(state);
+  return true;
 }
 
 function stopLive() {
@@ -102,19 +150,59 @@ function stopLive() {
   document.body.classList.remove('live');
 }
 
-function leaveLive() {
+// Back to the plan screen. The workout stays open (no Finish yet), so the plan
+// screen offers "Resume"; it is not reopened automatically this visit.
+function backToPlan() {
   const unsaved = live.slots.filter(s => s.status === 'failed' || s.status === 'saving').length;
-  const msg = unsaved
-    ? `${unsaved} set${unsaved > 1 ? 's are' : ' is'} not saved yet and will be lost. Leave anyway?`
-    : 'Leave this workout? The sets you have done are saved.';
-  if (live.phase !== 'done' && !confirm(msg)) return;
+  if (unsaved && !confirm(`${unsaved} set${unsaved > 1 ? 's are' : ' is'} not saved yet and will be lost. Leave anyway?`)) return;
+  resumeDismissed = live.sessionId;
+  closeList();
   stopLive();
   show($('view-live'), false);
   show($('view-workout'));
-  loadWorkoutView(); // targets now reflect what was just logged
+  loadWorkoutView();
+}
+
+// Delete the workout and its sets (e.g. a test, or started by mistake).
+async function discardLive() {
+  const n = live.slots.filter(isDone).length;
+  if (!confirm(`Discard this workout?${n ? ` Its ${n} logged set${n > 1 ? 's' : ''} will be deleted.` : ''}`)) return;
+  try {
+    await must(sb.from('sessions').delete().eq('id', live.sessionId)); // sets go with it (on delete cascade)
+  } catch (e) {
+    console.error(e);
+    showToast('Could not discard. Try again.');
+    return;
+  }
+  closeList();
+  stopLive();
+  show($('view-live'), false);
+  show($('view-workout'));
+  showToast('Workout discarded.');
+  loadWorkoutView();
 }
 
 // ---------- Set actions ----------
+const isDone = s => s.status === 'saved' || s.status === 'saving' || s.status === 'failed';
+
+// The next set still to do after slot `from`, wrapping round (skipped sets are not
+// pending); -1 when none is left.
+function nextPending(from) {
+  const n = live.slots.length;
+  for (let k = 1; k <= n; k++) {
+    const i = (((from + k) % n) + n) % n;
+    if (live.slots[i].status === 'pending') return i;
+  }
+  return -1;
+}
+
+// Rest between the set just done and the next one: the planned rest when it follows
+// in order; after a jump, the rest of the exercise just done.
+function restBetween(prevIdx, nextIdx) {
+  if (nextIdx === prevIdx + 1) return restAfter(prevIdx);
+  const g = live.slots[prevIdx].group;
+  return g[g.length - 1].rest_seconds || 0;
+}
 function startSet() {
   live.setStartedAt = Date.now();
   live.phase = 'lifting';
@@ -136,14 +224,14 @@ function doneSet() {
   if (s.timed && s.startedAt) s.amount = Math.max(1, Math.round((now - s.startedAt) / 1000));
   saveSet(s);
   live.prevIdx = live.idx;
-  live.idx++;
+  live.idx = nextPending(live.idx);
   live.setStartedAt = null;
   live.restStartedAt = now;
-  if (live.idx >= live.slots.length) {
-    live.phase = 'done';
+  if (live.idx < 0) {
+    live.phase = 'finish';
   } else {
     live.phase = 'between';
-    live.restTarget = restAfter(live.prevIdx);
+    live.restTarget = restBetween(live.prevIdx, live.idx);
   }
   renderLive();
 }
@@ -200,6 +288,31 @@ function openEdit(i) {
   renderEdit();
 }
 
+// Remove a logged set: it is deleted and becomes a set to do again.
+async function removeSet() {
+  const { i } = live.editing;
+  const s = live.slots[i];
+  if (s.status === 'saving') { showToast('Still saving that set. Try again in a moment.'); return; }
+  if (!confirm(`Remove ${s.pe.exercise.name} set ${s.setNo}?`)) return;
+  try {
+    if (s.status !== 'failed') await must(sb.from('sets').delete().eq('id', s.id));
+  } catch (e) {
+    console.error(e);
+    showToast('Could not remove. Try again.');
+    return;
+  }
+  Object.assign(s, { status: 'pending', id: newId(), startedAt: null, completedAt: null });
+  live.editing = null;
+  live.prevIdx = null;
+  live.slots.forEach((x, j) => { if (isDone(x) && (live.prevIdx == null || x.completedAt > live.slots[live.prevIdx].completedAt)) live.prevIdx = j; });
+  if (live.phase === 'finish' || live.idx < 0) { live.idx = i; live.phase = 'between'; live.restTarget = 0; }
+  else if (live.phase === 'between' && live.slots[live.idx].pe === s.pe && i < live.idx) live.idx = i; // redo it next
+  renderEdit();
+  if ($('listSheet').classList.contains('open')) renderList();
+  renderLive();
+  showToast('Set removed.');
+}
+
 function saveEdit() {
   const { i, draft } = live.editing;
   const s = live.slots[i];
@@ -208,6 +321,7 @@ function saveEdit() {
   live.editing = null;
   saveSet(s);
   renderEdit();
+  if ($('listSheet').classList.contains('open')) renderList();
   renderLive();
 }
 
@@ -265,8 +379,9 @@ const amountText = s => (s.timed ? fmtSecs(s.amount) : String(s.amount));
 
 function renderLive() {
   if (!live) return;
+  if (live.phase === 'finish') { renderFinish(); return; }
   const cur = live.slots[live.idx];
-  const parts = live.phase === 'done' ? doneParts() : live.phase === 'lifting' ? liftingParts(cur) : betweenParts(cur);
+  const parts = live.phase === 'lifting' ? liftingParts(cur) : betweenParts(cur);
   $('view-live').innerHTML = `
     ${liveHeaderHtml(cur)}
     <p id="saveState" class="save-state" role="status" hidden></p>
@@ -297,13 +412,13 @@ function renderSaveState() {
 function liveHeaderHtml(cur) {
   const pes = live.list;
   const segs = pes.map(pe => {
-    const done = live.slots.filter(s => s.pe === pe && s.status !== 'pending').length;
+    const done = live.slots.filter(s => s.pe === pe && isDone(s)).length;
     return `<span class="seg" style="--fill:${Math.round((done / pe.sets) * 100)}%"></span>`;
   }).join('');
   const n = cur ? pes.indexOf(cur.pe) + 1 : pes.length;
   return `<div class="live-head">
       <div><p class="label">${escapeHtml(live.label)}</p><p class="num live-clock" id="liveClock">0:00</p></div>
-      <button class="icon-btn" data-act="leave" aria-label="Leave workout">
+      <button class="icon-btn" data-act="overview" aria-label="Workout list">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
       </button>
     </div>
@@ -422,14 +537,154 @@ function liftingParts(s) {
   };
 }
 
-function doneParts() {
-  return {
-    panel: `<section class="panel ex-panel"><p class="label signal">Workout</p><h2 class="live-name">All sets done</h2>
-      <p class="ex-cues">The Finish screen (shoulder pain, effort, notes) comes in the next step.</p></section>`,
-    readout: `<p class="label">Workout time</p><p class="num big-clock">${fmtClock(Date.now() - live.startedAt)}</p>`,
-    context: previousSetHtml(),
-    actions: '<button class="btn-primary" data-act="leave">Back to plan</button>',
-  };
+// ---------- Finish ----------
+function renderFinish() {
+  const f = live.finish;
+  const done = live.slots.filter(isDone).length;
+  const left = live.slots.filter(x => x.status === 'pending').length;
+  const scale = (key, from, to) => Array.from({ length: to - from + 1 }, (_, k) => {
+    const n = from + k, on = f[key] === n;
+    return `<button class="scale-btn${on ? ' on' : ''}" data-act="pick" data-key="${key}" data-n="${n}" aria-pressed="${on}">${n}</button>`;
+  }).join('');
+  $('view-live').innerHTML = `
+    ${liveHeaderHtml(null)}
+    <p id="saveState" class="save-state" role="status" hidden></p>
+    <section class="panel ex-panel">
+      <p class="label signal">Finish</p>
+      <h2 class="live-name">${escapeHtml(live.label)}</h2>
+      <p class="ex-cues"><span class="num text">${fmtClock(Date.now() - live.startedAt)}</span> · ${done} set${done === 1 ? '' : 's'} logged${left ? ` · ${left} not done` : ''}</p>
+    </section>
+    <section class="panel finish-q">
+      <p class="label">Shoulder pain <span class="dim">· worst during the workout</span></p>
+      <div class="scale s11">${scale('pain', 0, 10)}</div>
+      <p class="scale-ends"><span>0 none</span><span>10 worst</span></p>
+    </section>
+    <section class="panel finish-q">
+      <p class="label">Effort <span class="dim">· the whole workout</span></p>
+      <div class="scale s10">${scale('rpe', 1, 10)}</div>
+      <p class="scale-ends"><span>1 very easy</span><span>10 max</span></p>
+    </section>
+    <label class="notes-wrap"><span class="label">Notes (optional)</span>
+      <textarea id="finishNotes" rows="2" placeholder="Anything the coach should know">${escapeHtml(f.notes)}</textarea></label>
+    <p id="finishHint" class="dim small" hidden>Pick shoulder pain and effort to save.</p>
+    <div class="live-actions">
+      <button class="btn-primary" id="finishSave" data-act="finish-save">Save workout</button>
+      ${left ? squareBtn('resume', 'Back to the workout', 'M15 18l-6-6 6-6') : ''}
+    </div>`;
+  $('finishNotes').addEventListener('input', ev => { f.notes = ev.target.value; });
+  renderSaveState();
+  tick();
+}
+
+async function saveFinish() {
+  const f = live.finish;
+  if (f.pain == null || f.rpe == null) { show($('finishHint')); return; }
+  // Every set must be saved before the workout is closed.
+  for (let t = 0; t < 20 && live.slots.some(x => x.status === 'saving'); t++) await new Promise(r => setTimeout(r, 250));
+  if (live.slots.some(x => x.status === 'failed' || x.status === 'saving')) {
+    retryFailed();
+    showToast('Some sets aren’t saved yet. Check the connection and try again.');
+    return;
+  }
+  await withBusy($('finishSave'), 'Saving…', async () => {
+    try {
+      await must(sb.from('sessions').update({
+        shoulder_pain: f.pain, session_rpe: f.rpe, notes: f.notes.trim() || null,
+        ended_at: new Date().toISOString(),
+      }).eq('id', live.sessionId));
+    } catch (e) {
+      console.error(e);
+      showToast('Could not save. Try again.');
+      return;
+    }
+    stopLive();
+    show($('view-live'), false);
+    show($('view-workout'));
+    showToast('Workout saved.');
+    loadWorkoutView();
+  });
+}
+
+function goFinish() {
+  const left = live.slots.filter(x => x.status === 'pending').length;
+  if (left && !confirm(`${left} set${left > 1 ? 's' : ''} not done. Finish anyway?`)) return;
+  closeList();
+  live.phase = 'finish';
+  live.setStartedAt = null;
+  renderLive();
+}
+
+// ---------- Workout list (sheet) ----------
+function openList() { renderList(); }
+function closeList() { const ov = $('listSheet'); ov.classList.remove('open'); ov.innerHTML = ''; }
+
+function renderList() {
+  const ov = $('listSheet');
+  const cur = live.phase === 'finish' ? null : live.slots[live.idx];
+  const rows = live.list.map((pe, k) => {
+    const slots = live.slots.map((x, i) => ({ x, i })).filter(o => o.x.pe === pe);
+    const tag = slots[0].x.group.length > 1 ? `${pe.superset_group}${slots[0].x.group.indexOf(pe) + 1} ` : '';
+    const chips = slots.map(({ x, i }) => {
+      const val = `${x.weight != null ? `${fmtWeight(x.weight)}×` : ''}${amountText(x)}`;
+      if (isDone(x)) return `<button class="chip-set done" data-act="edit-from-list" data-i="${i}" aria-label="Edit set ${x.setNo}: ${val}">${val}</button>`;
+      if (x.status === 'skipped') return '<span class="chip-set skipped">skipped</span>';
+      return `<span class="chip-set${x === cur ? ' cur' : ''}">${val}</span>`;
+    }).join('');
+    const hasPending = slots.some(o => o.x.status === 'pending');
+    const hasSkipped = slots.some(o => o.x.status === 'skipped');
+    const isCur = cur && cur.pe === pe;
+    return `<li class="list-ex${isCur ? ' cur' : ''}">
+        <div class="list-ex-head"><span class="list-ex-name">${tag ? `<span class="tag">${tag}</span>` : ''}${escapeHtml(pe.exercise.name)}</span>
+          <span class="list-ex-btns">
+            ${(hasPending || hasSkipped) && !isCur ? `<button class="btn-small" data-act="jump" data-k="${k}">Go</button>` : ''}
+            ${hasPending ? `<button class="btn-small" data-act="skip" data-k="${k}">Skip</button>` : ''}
+          </span></div>
+        <div class="chip-sets">${chips}</div>
+      </li>`;
+  }).join('');
+  ov.innerHTML = `<div class="sheet tall" role="dialog" aria-modal="true" aria-labelledby="listTitle">
+      <div class="sheet-head"><h2 id="listTitle" class="live-name">${escapeHtml(live.label)}</h2>
+        <button class="icon-btn" data-act="list-close" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="${CROSS}"/></svg></button></div>
+      <p class="dim small">Tap a done set to edit it.</p>
+      <ol class="list-exs">${rows}</ol>
+      <div class="list-foot">
+        <button class="btn-primary" data-act="finish">Finish workout</button>
+        <button class="btn-quiet" data-act="back">Back to plan (keep it open)</button>
+        <button class="btn-link danger" data-act="discard">Discard workout</button>
+      </div>
+    </div>`;
+  const opening = !ov.classList.contains('open');
+  ov.classList.add('open');
+  if (opening) ov.querySelector('[data-act="list-close"]').focus();
+}
+
+// Go to an exercise: its skipped sets come back, and its first set to do is next.
+function jumpTo(k) {
+  const pe = live.list[k];
+  for (const x of live.slots) if (x.pe === pe && x.status === 'skipped') x.status = 'pending';
+  const i = live.slots.findIndex(x => x.pe === pe && x.status === 'pending');
+  if (i < 0) return;
+  live.idx = i;
+  live.phase = 'between';
+  live.setStartedAt = null;
+  live.restTarget = 0;
+  closeList();
+  renderLive();
+}
+
+// Skip the rest of an exercise (nothing is logged for it).
+function skipExercise(k) {
+  const pe = live.list[k];
+  for (const x of live.slots) if (x.pe === pe && x.status === 'pending') x.status = 'skipped';
+  if (live.phase !== 'finish' && live.slots[live.idx].pe === pe) {
+    live.idx = nextPending(live.idx);
+    live.setStartedAt = null;
+    live.restTarget = 0;
+    live.phase = live.idx < 0 ? 'finish' : 'between';
+  }
+  renderList();
+  renderLive();
 }
 
 function renderEdit() {
@@ -443,6 +698,7 @@ function renderEdit() {
         <button class="btn-quiet" data-act="edit-cancel">Cancel</button>
         <button class="btn-primary" data-act="edit-save">Save</button>
       </div>
+      <button class="btn-link danger" data-act="edit-remove">Remove this set</button>
     </div>`;
   const opening = !ov.classList.contains('open');
   ov.classList.add('open');
@@ -452,14 +708,26 @@ function renderEdit() {
 // ---------- Events (one delegated handler) ----------
 function onLiveClick(ev) {
   if (!live) return;
-  if (ev.target === $('editSheet')) { live.editing = null; renderEdit(); return; } // tap outside the sheet
+  if (ev.target === $('editSheet')) { live.editing = null; renderEdit(); return; } // tap outside a sheet
+  if (ev.target === $('listSheet')) { closeList(); return; }
   const b = ev.target.closest('[data-act]');
   if (!b) return;
   const act = b.dataset.act;
   if (act === 'start') startSet();
   else if (act === 'done') doneSet();
   else if (act === 'cancel') cancelSet();
-  else if (act === 'leave') leaveLive();
+  else if (act === 'overview') openList();
+  else if (act === 'list-close') closeList();
+  else if (act === 'jump') jumpTo(Number(b.dataset.k));
+  else if (act === 'skip') skipExercise(Number(b.dataset.k));
+  else if (act === 'edit-from-list') openEdit(Number(b.dataset.i));
+  else if (act === 'finish') goFinish();
+  else if (act === 'back') backToPlan();
+  else if (act === 'discard') discardLive();
+  else if (act === 'edit-remove') removeSet();
+  else if (act === 'pick') { live.finish[b.dataset.key] = Number(b.dataset.n); renderFinish(); }
+  else if (act === 'finish-save') saveFinish();
+  else if (act === 'resume') { live.idx = nextPending(-1); live.phase = 'between'; live.restTarget = 0; renderLive(); }
   else if (act === 'edit') openEdit(Number(b.dataset.i));
   else if (act === 'edit-save') saveEdit();
   else if (act === 'edit-cancel') { live.editing = null; renderEdit(); }
@@ -475,6 +743,9 @@ function onLiveClick(ev) {
 }
 $('view-live').addEventListener('click', onLiveClick);
 $('editSheet').addEventListener('click', onLiveClick);
+$('listSheet').addEventListener('click', onLiveClick);
 document.addEventListener('keydown', ev => {
-  if (ev.key === 'Escape' && live?.editing) { live.editing = null; renderEdit(); }
+  if (ev.key !== 'Escape' || !live) return;
+  if (live.editing) { live.editing = null; renderEdit(); }   // one Escape closes one layer
+  else if ($('listSheet').classList.contains('open')) closeList();
 });

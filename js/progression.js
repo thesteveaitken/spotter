@@ -16,7 +16,8 @@ function resetProgressionState() {
   lastShoulderPain = null;
 }
 
-async function loadHistory(exerciseIds) {
+// excludeSessionId: a workout in progress, whose own sets must not count as "last time".
+async function loadHistory(exerciseIds, excludeSessionId = null) {
   resetProgressionState();
   const [sets, finished] = await Promise.all([
     exerciseIds.length
@@ -29,7 +30,7 @@ async function loadHistory(exerciseIds) {
     must(sb.from('sessions').select('shoulder_pain').not('shoulder_pain', 'is', null)
       .order('performed_on', { ascending: false }).order('started_at', { ascending: false }).limit(1)),
   ]);
-  setHistory(sets, finished[0]?.shoulder_pain ?? null);
+  setHistory(sets.filter(s => s.session_id !== excludeSessionId), finished[0]?.shoulder_pain ?? null);
 }
 
 // Split from loadHistory so the rule can be tested without a database.
