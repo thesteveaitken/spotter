@@ -90,6 +90,23 @@ function targetsFor(pe) {
   return t;
 }
 
+// The coach's warm-up sets for a planned exercise, from planned_exercises.warmups,
+// worked out against today's targets `t`: [{ weight, amount, rest }]. The weight is
+// pct of the target weight, rounded down to the load increment (never below one
+// increment); null for bodyweight. Malformed entries are left out.
+function warmupSets(pe, t) {
+  const list = Array.isArray(pe.warmups) ? pe.warmups : [];
+  const inc = Number(pe.exercise.load_increment) || 5;
+  return list.filter(w => Number(w?.reps) > 0).map(w => {
+    let weight = null;
+    if (t.load != null) {
+      const raw = t.load * (Number(w.pct) || 0) / 100;
+      weight = Math.min(t.load, Math.max(inc, Math.floor(raw / inc + 1e-9) * inc));
+    }
+    return { weight, amount: Math.round(Number(w.reps)), rest: Math.max(0, Math.round(Number(w.rest) || 0)) };
+  });
+}
+
 // ---------- Formatting ----------
 const fmtWeight = w => (w == null ? '' : String(Number(w)));            // 40, 2.5
 const fmtSecs = s => `${Math.floor(s / 60)}:${pad2(s % 60)}`;           // 0:45, 5:00

@@ -166,9 +166,19 @@ function exerciseRow(pe, t, list) {
       ${pe.rest_seconds ? `<span class="rest">rest <span class="num">${fmtSecs(pe.rest_seconds)}</span></span>` : ''}
     </div>
     ${t.notes.map(n => `<p class="ex-flag">${escapeHtml(n)}</p>`).join('')}
+    ${warmupLine(pe, t, timed)}
     ${last ? `<p class="ex-last">Last time <span class="num">${escapeHtml(last)}</span></p>` : ''}
     ${cues.length ? `<p class="ex-cue">${cues.map(escapeHtml).join(' · ')}</p>` : ''}
   </li>`;
+}
+
+// "Warm-up 65×8 · 100×4" (weights from today's target), or '' when none are planned.
+function warmupLine(pe, t, timed) {
+  const w = warmupSets(pe, t);
+  if (!w.length) return '';
+  const list = w.map(x => `${x.weight != null ? `${fmtWeight(x.weight)}×` : ''}${fmtAmount(x.amount, timed)}`).join(' · ');
+  const unit = !timed && w.every(x => x.weight == null) ? ' reps' : '';
+  return `<p class="ex-last">Warm-up <span class="num">${escapeHtml(list)}</span>${unit}</p>`;
 }
 
 // "A1", "A2" for exercises in a superset (by order within the group), else ''.
@@ -192,6 +202,7 @@ function estimateMinutes(list, targets) {
     const rounds = Math.max(...g.map(pe => pe.sets));
     for (const pe of g) {
       const timed = pe.exercise.measure === 'time';
+      for (const w of warmupSets(pe, targets.get(pe.id))) secs += (timed ? w.amount : w.amount * SEC_PER_REP) + SET_SETUP + w.rest;
       for (const a of targets.get(pe.id).amounts) secs += (timed ? a : a * SEC_PER_REP) + (timed && pe.sets === 1 ? 0 : SET_SETUP);
     }
     secs += (rounds - 1) * (g[g.length - 1].rest_seconds || 0);

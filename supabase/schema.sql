@@ -93,6 +93,12 @@ create table if not exists public.planned_sessions (
 -- target_rir is shown as a cue ("stop with 2 in the tank"); it is not
 -- used by the progression rule and effort is not logged per set.
 -- superset_group pairs exercises done alternately ('A', 'B', ...).
+-- warmups: optional warm-up sets done before the working sets, as a JSON
+-- array, e.g. '[{"pct": 50, "reps": 8, "rest": 60}, {"pct": 75, "reps": 4, "rest": 90}]'.
+-- pct = percent of that day's target weight (the app rounds down to the
+-- exercise's load_increment; ignored for bodyweight); reps = reps, or
+-- SECONDS for time exercises; rest = seconds of rest after it (optional).
+-- Warm-up sets are logged with is_warmup = true and ignored by progression.
 -- ---------------------------------------------------------------------
 create table if not exists public.planned_exercises (
   id                  uuid primary key default gen_random_uuid(),
@@ -108,8 +114,10 @@ create table if not exists public.planned_exercises (
   rest_seconds        smallint,
   superset_group      text,
   notes               text,
+  warmups             jsonb check (warmups is null or jsonb_typeof(warmups) = 'array'),
   check (rep_max >= rep_min)
 );
+alter table public.planned_exercises add column if not exists warmups jsonb check (warmups is null or jsonb_typeof(warmups) = 'array');
 
 
 -- ---------------------------------------------------------------------

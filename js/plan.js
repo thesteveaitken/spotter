@@ -24,7 +24,7 @@ async function loadPlan() {
     .eq('block_id', activeBlock.id).order('sort_order'));
   if (!plannedSessions.length) return;
   const rows = await must(sb.from('planned_exercises')
-    .select('id, planned_session_id, exercise_id, sort_order, sets, rep_min, rep_max, target_rir, start_load, rest_seconds, superset_group, notes, ' +
+    .select('id, planned_session_id, exercise_id, sort_order, sets, rep_min, rep_max, target_rir, start_load, rest_seconds, superset_group, notes, warmups, ' +
             'exercise:exercises(id, name, equipment, pattern, measure, per_side, load_increment, shoulder_note)')
     .in('planned_session_id', plannedSessions.map(s => s.id))
     .order('sort_order'));

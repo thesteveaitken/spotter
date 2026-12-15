@@ -20,7 +20,10 @@ function resetLiveState() {
 
 // ---------- Building the set sequence ----------
 // Consecutive planned exercises with the same superset_group form a group; a group
-// is done round by round (A1 set 1, A2 set 1, rest, A1 set 2 ...).
+// is done round by round (A1 set 1, A2 set 1, rest, A1 set 2 ...). The coach's
+// warm-up sets (planned_exercises.warmups) come first: each member's, in order, each
+// followed by its own rest. Warm-up slots have warmup: true and are numbered 1, 2 ...
+// on their own (set_number in the database, with is_warmup = true).
 function groupPlanned(list) {
   const groups = [];
   for (const pe of list) {
@@ -35,13 +38,22 @@ function buildSlots(list) {
   const slots = [];
   for (const g of groupPlanned(list)) {
     const targets = new Map(g.map(pe => [pe.id, targetsFor(pe)]));
+    for (const pe of g) {
+      const t = targets.get(pe.id);
+      warmupSets(pe, t).forEach((w, k, all) => slots.push({
+        id: newId(), pe, group: g, round: -1, setNo: k + 1, warmup: true, wuCount: all.length, rest: w.rest,
+        timed: pe.exercise.measure === 'time',
+        weight: w.weight, amount: w.amount, notes: t.notes, last: t.last,
+        status: 'pending', startedAt: null, completedAt: null,
+      }));
+    }
     const rounds = Math.max(...g.map(pe => pe.sets));
     for (let r = 0; r < rounds; r++) {
       for (const pe of g) {
         if (r >= pe.sets) continue;
         const t = targets.get(pe.id);
         slots.push({
-          id: newId(), pe, group: g, round: r, setNo: r + 1,
+          id: newId(), pe, group: g, round: r, setNo: r + 1, warmup: false,
           timed: pe.exercise.measure === 'time',
           weight: t.load, amount: t.amounts[r], notes: t.notes, last: t.last,
           status: 'pending', startedAt: null, completedAt: null,
@@ -52,11 +64,12 @@ function buildSlots(list) {
   return slots;
 }
 
-// Rest after slot i: none inside a superset round; otherwise the rest of the group's
-// last member (for a single exercise, its own rest_seconds).
+// Rest after slot i: a warm-up's own rest; none inside a superset round; otherwise
+// the rest of the group's last member (for a single exercise, its own rest_seconds).
 function restAfter(i) {
   const s = live.slots[i], next = live.slots[i + 1];
   if (!next) return 0;
+  if (s.warmup) return s.rest;
   if (s.group.length > 1 && next.group === s.group && next.round === s.round) return 0;
   return s.group[s.group.length - 1].rest_seconds || 0;
 }
@@ -106,11 +119,11 @@ async function resumeLive(session) {
   const list = plannedBySession.get(session.planned_session_id) || [];
   if (!ps || !list.length) return false;
   const rows = (await must(sb.from('sets')
-    .select('id, session_id, planned_exercise_id, set_number, weight_lbs, reps, duration_seconds, started_at, completed_at')
+    .select('id, session_id, planned_exercise_id, set_number, weight_lbs, reps, duration_seconds, is_warmup, started_at, completed_at')
     .eq('session_id', session.id))).filter(r => r.session_id === session.id);
   const slots = buildSlots(list);
   for (const r of rows) {
-    const s = slots.find(x => x.pe.id === r.planned_exercise_id && x.setNo === r.set_number && x.status === 'pending');
+    const s = slots.find(x => x.pe.id === r.planned_exercise_id && x.setNo === r.set_number && x.warmup === r.is_warmup && x.status === 'pending');
     if (!s) continue;
     Object.assign(s, {
       id: r.id, status: 'saved',
@@ -120,11 +133,11 @@ async function resumeLive(session) {
       completedAt: Date.parse(r.completed_at),
     });
   }
-  // A weight changed mid-exercise carries on to that exercise's remaining sets.
+  // A weight changed mid-exercise carries on to that exercise's remaining working sets.
   for (const pe of list) {
-    const done = slots.filter(x => x.pe === pe && x.status === 'saved');
+    const done = slots.filter(x => x.pe === pe && !x.warmup && x.status === 'saved');
     const lastW = done.length ? done[done.length - 1].weight : undefined;
-    if (lastW !== undefined) for (const x of slots) if (x.pe === pe && x.status === 'pending') x.weight = lastW;
+    if (lastW !== undefined) for (const x of slots) if (x.pe === pe && !x.warmup && x.status === 'pending') x.weight = lastW;
   }
   let prevIdx = null;
   slots.forEach((x, i) => { if (x.status === 'saved' && (prevIdx == null || x.completedAt > slots[prevIdx].completedAt)) prevIdx = i; });
@@ -197,9 +210,10 @@ function nextPending(from) {
 }
 
 // Rest between the set just done and the next one: the planned rest when it follows
-// in order; after a jump, the rest of the exercise just done.
+// in order; after a jump, the rest of the warm-up or exercise just done.
 function restBetween(prevIdx, nextIdx) {
   if (nextIdx === prevIdx + 1) return restAfter(prevIdx);
+  if (live.slots[prevIdx].warmup) return live.slots[prevIdx].rest;
   const g = live.slots[prevIdx].group;
   return g[g.length - 1].rest_seconds || 0;
 }
@@ -242,7 +256,7 @@ async function saveSet(s) {
     id: s.id, user_id: user.id, session_id: live.sessionId,
     exercise_id: s.pe.exercise_id, planned_exercise_id: s.pe.id, set_number: s.setNo,
     weight_lbs: s.weight, reps: s.timed ? null : s.amount, duration_seconds: s.timed ? s.amount : null,
-    is_warmup: false,
+    is_warmup: s.warmup,
     started_at: s.startedAt ? new Date(s.startedAt).toISOString() : null,
     completed_at: new Date(s.completedAt).toISOString(),
   };
@@ -266,14 +280,15 @@ function retryFailed() {
 window.addEventListener('online', retryFailed);
 
 // Steppers. Weight steps by the exercise's load_increment and applies to the later
-// sets of that exercise too (a weight change usually holds); reps or time are per set.
+// working sets of that exercise too (a weight change usually holds); a warm-up's weight,
+// and reps or time, are per set.
 function adjust(target, field, dir) {
   if (field === 'w') {
     const inc = Number(target.pe.exercise.load_increment) || 5;
     const max = target.pe.exercise.equipment === 'dumbbell' ? DUMBBELL_MAX : Infinity;
     const w = Math.min(max, Math.max(0, (target.weight || 0) + dir * inc));
-    if (target === live.editing?.draft) { target.weight = w; return; }
-    for (const s of live.slots) if (s.pe === target.pe && s.status === 'pending' && s.setNo >= target.setNo) s.weight = w;
+    if (target === live.editing?.draft || target.warmup) { target.weight = w; return; }
+    for (const s of live.slots) if (s.pe === target.pe && !s.warmup && s.status === 'pending' && s.setNo >= target.setNo) s.weight = w;
     target.weight = w;
   } else {
     const step = target.timed ? TIME_STEP : 1;
@@ -284,7 +299,7 @@ function adjust(target, field, dir) {
 // ---------- Editing a set already done ----------
 function openEdit(i) {
   const s = live.slots[i];
-  live.editing = { i, draft: { pe: s.pe, timed: s.timed, weight: s.weight, amount: s.amount, setNo: s.setNo } };
+  live.editing = { i, draft: { pe: s.pe, timed: s.timed, weight: s.weight, amount: s.amount, setNo: s.setNo, warmup: s.warmup } };
   renderEdit();
 }
 
@@ -293,7 +308,7 @@ async function removeSet() {
   const { i } = live.editing;
   const s = live.slots[i];
   if (s.status === 'saving') { showToast('Still saving that set. Try again in a moment.'); return; }
-  if (!confirm(`Remove ${s.pe.exercise.name} set ${s.setNo}?`)) return;
+  if (!confirm(`Remove ${s.pe.exercise.name} ${setShort(s)}?`)) return;
   try {
     if (s.status !== 'failed') await must(sb.from('sets').delete().eq('id', s.id));
   } catch (e) {
@@ -412,7 +427,7 @@ function renderSaveState() {
 function liveHeaderHtml(cur) {
   const pes = live.list;
   const segs = pes.map(pe => {
-    const done = live.slots.filter(s => s.pe === pe && isDone(s)).length;
+    const done = live.slots.filter(s => s.pe === pe && !s.warmup && isDone(s)).length;
     return `<span class="seg" style="--fill:${Math.round((done / pe.sets) * 100)}%"></span>`;
   }).join('');
   const n = cur ? pes.indexOf(cur.pe) + 1 : pes.length;
@@ -428,12 +443,16 @@ function liveHeaderHtml(cur) {
     </div>`;
 }
 
+// "Set 2 of 3" or "Warm-up 1 of 2"; "set 2" or "warm-up 1".
+const setName = s => (!s.warmup ? `Set ${s.setNo} of ${s.pe.sets}` : s.wuCount > 1 ? `Warm-up ${s.setNo} of ${s.wuCount}` : 'Warm-up');
+const setShort = s => (s.warmup ? `warm-up ${s.setNo}` : `set ${s.setNo}`);
+
 const tagFor = s => (s.group.length > 1 ? `${s.pe.superset_group}${s.group.indexOf(s.pe) + 1}` : '');
 
 function cuesFor(s) {
   return [
     ...s.notes,
-    s.pe.target_rir != null ? `Stop with ${s.pe.target_rir} in the tank` : '',
+    s.pe.target_rir != null && !s.warmup ? `Stop with ${s.pe.target_rir} in the tank` : '',
     s.pe.exercise.shoulder_note || '',
     s.pe.notes || '',
   ].filter(Boolean);
@@ -442,11 +461,14 @@ function cuesFor(s) {
 // Zone 3: what you're doing (or doing next), with its controls.
 function exercisePanel(s, lead) {
   const tag = tagFor(s);
-  const head = [lead, tag, `Set ${s.setNo} of ${s.pe.sets}`].filter(Boolean).join(' · ');
+  const head = [lead, tag, setName(s)].filter(Boolean).join(' · ');
   const cues = cuesFor(s);
   const flag = s.notes.length > 0;
+  const wuLeft = live.slots.filter(x => x.pe === s.pe && x.warmup && x.status === 'pending').length;
+  const skip = s.warmup && live.phase === 'between'
+    ? `<button class="btn-small" data-act="skip-warmup">Skip warm-up${wuLeft > 1 ? 's' : ''}</button>` : '';
   return `<section class="panel ex-panel">
-      <p class="label signal">${escapeHtml(head)}</p>
+      <div class="ex-panel-top"><p class="label signal">${escapeHtml(head)}</p>${skip}</div>
       <h2 class="live-name">${escapeHtml(s.pe.exercise.name)}${s.pe.exercise.per_side ? ' <span class="per">per side</span>' : ''}</h2>
       ${cues.length ? `<p class="ex-cues${flag ? ' flag' : ''}">${cues.map(escapeHtml).join(' · ')}</p>` : ''}
       ${controlsHtml(s, 'cur')}
@@ -477,7 +499,7 @@ function previousSetHtml() {
   const name = p.pe.exercise.name;
   return `<div class="context">
       <div class="grow-x"><p class="label">Previous set</p>
-        <p class="context-line"><span class="num text">${escapeHtml(what)}</span>${time} · ${escapeHtml(name)} set ${p.setNo}</p></div>
+        <p class="context-line"><span class="num text">${escapeHtml(what)}</span>${time} · ${escapeHtml(name)} ${setShort(p)}</p></div>
       <button class="icon-btn" data-act="edit" data-i="${live.prevIdx}" aria-label="Edit previous set">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
       </button>
@@ -626,9 +648,10 @@ function renderList() {
     const tag = slots[0].x.group.length > 1 ? `${pe.superset_group}${slots[0].x.group.indexOf(pe) + 1} ` : '';
     const chips = slots.map(({ x, i }) => {
       const val = `${x.weight != null ? `${fmtWeight(x.weight)}×` : ''}${amountText(x)}`;
-      if (isDone(x)) return `<button class="chip-set done" data-act="edit-from-list" data-i="${i}" aria-label="Edit set ${x.setNo}: ${val}">${val}</button>`;
-      if (x.status === 'skipped') return '<span class="chip-set skipped">skipped</span>';
-      return `<span class="chip-set${x === cur ? ' cur' : ''}">${val}</span>`;
+      const w = x.warmup ? '<span class="dim" aria-hidden="true">W </span>' : '';
+      if (isDone(x)) return `<button class="chip-set done" data-act="edit-from-list" data-i="${i}" aria-label="Edit ${setShort(x)}: ${val}">${w}${val}</button>`;
+      if (x.status === 'skipped') return `<span class="chip-set skipped">${x.warmup ? 'warm-up ' : ''}skipped</span>`;
+      return `<span class="chip-set${x === cur ? ' cur' : ''}">${w}${val}</span>`;
     }).join('');
     const hasPending = slots.some(o => o.x.status === 'pending');
     const hasSkipped = slots.some(o => o.x.status === 'skipped');
@@ -646,7 +669,7 @@ function renderList() {
       <div class="sheet-head"><h2 id="listTitle" class="live-name">${escapeHtml(live.label)}</h2>
         <button class="icon-btn" data-act="list-close" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="${CROSS}"/></svg></button></div>
-      <p class="dim small">Tap a done set to edit it.</p>
+      <p class="dim small">Tap a done set to edit it. W = warm-up.</p>
       <ol class="list-exs">${rows}</ol>
       <div class="list-foot">
         <button class="btn-primary" data-act="finish">Finish workout</button>
@@ -659,10 +682,12 @@ function renderList() {
   if (opening) ov.querySelector('[data-act="list-close"]').focus();
 }
 
-// Go to an exercise: its skipped sets come back, and its first set to do is next.
+// Go to an exercise: its skipped sets come back (its warm-ups too, unless a working
+// set is already done), and its first set to do is next.
 function jumpTo(k) {
   const pe = live.list[k];
-  for (const x of live.slots) if (x.pe === pe && x.status === 'skipped') x.status = 'pending';
+  const started = live.slots.some(x => x.pe === pe && !x.warmup && isDone(x));
+  for (const x of live.slots) if (x.pe === pe && x.status === 'skipped' && !(x.warmup && started)) x.status = 'pending';
   const i = live.slots.findIndex(x => x.pe === pe && x.status === 'pending');
   if (i < 0) return;
   live.idx = i;
@@ -687,12 +712,23 @@ function skipExercise(k) {
   renderLive();
 }
 
+// Skip this exercise's remaining warm-ups and go to its first working set (or
+// whatever is next). Rest from the previous set keeps running.
+function skipWarmups() {
+  const pe = live.slots[live.idx].pe;
+  for (const x of live.slots) if (x.pe === pe && x.warmup && x.status === 'pending') x.status = 'skipped';
+  live.idx = nextPending(live.idx);
+  live.setStartedAt = null;
+  live.phase = live.idx < 0 ? 'finish' : 'between';
+  renderLive();
+}
+
 function renderEdit() {
   const ov = $('editSheet');
   if (!live?.editing) { ov.classList.remove('open'); ov.innerHTML = ''; return; }
   const d = live.editing.draft;
   ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="editTitle">
-      <h2 id="editTitle" class="live-name">Edit ${escapeHtml(d.pe.exercise.name)} · set ${d.setNo}</h2>
+      <h2 id="editTitle" class="live-name">Edit ${escapeHtml(d.pe.exercise.name)} · ${setShort(d)}</h2>
       ${controlsHtml(d, 'edit')}
       <div class="sheet-actions">
         <button class="btn-quiet" data-act="edit-cancel">Cancel</button>
@@ -720,6 +756,7 @@ function onLiveClick(ev) {
   else if (act === 'list-close') closeList();
   else if (act === 'jump') jumpTo(Number(b.dataset.k));
   else if (act === 'skip') skipExercise(Number(b.dataset.k));
+  else if (act === 'skip-warmup') skipWarmups();
   else if (act === 'edit-from-list') openEdit(Number(b.dataset.i));
   else if (act === 'finish') goFinish();
   else if (act === 'back') backToPlan();

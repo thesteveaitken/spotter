@@ -248,6 +248,8 @@ body.live main#main { padding-bottom: 0; }
 
 /* Zone 3: exercise panel */
 .ex-panel { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; }
+.ex-panel-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 20px; }
+.ex-panel-top .btn-small { flex: 0 0 auto; }
 .live-name { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-view .per { font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
 .ex-cues { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
