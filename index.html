@@ -38,12 +38,23 @@
 <!-- APP -->
 <div id="app" hidden>
   <header>
-    <h1 class="wordmark"><svg class="logo" viewBox="200 200 624 624" aria-hidden="true" focusable="false"><path d="M512 262A250 250 0 1 1 269.4 572.5" fill="none" stroke="#6EE7C8" stroke-width="112" stroke-linecap="round"/><circle cx="332.2" cy="338.3" r="54" fill="#E8ECEF"/><circle cx="512" cy="512" r="86" fill="#E8ECEF"/><circle cx="512" cy="512" r="32" fill="#0E1113"/></svg>Spotter</h1>
-    <nav class="top-nav" aria-label="Views">
-      <button class="nav-btn" data-nav="workout" aria-current="page">Today</button>
-      <button class="nav-btn" data-nav="history">History</button>
-    </nav>
-    <button id="signOutBtn" class="btn-quiet">Sign out</button>
+    <h1 class="wordmark"><button class="home-btn" data-nav="workout" aria-label="Spotter: go to Today"><svg class="logo" viewBox="200 200 624 624" aria-hidden="true" focusable="false"><path d="M512 262A250 250 0 1 1 269.4 572.5" fill="none" stroke="#6EE7C8" stroke-width="112" stroke-linecap="round"/><circle cx="332.2" cy="338.3" r="54" fill="#E8ECEF"/><circle cx="512" cy="512" r="86" fill="#E8ECEF"/><circle cx="512" cy="512" r="32" fill="#0E1113"/></svg>Spotter</button></h1>
+    <div class="menu-wrap">
+      <button id="menuBtn" class="icon-btn" aria-label="Menu" aria-expanded="false" aria-controls="menu">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <!-- The menu: views now; Settings / Profile go above Sign out when they exist. -->
+      <div id="menu" class="menu" hidden>
+        <nav aria-label="Views">
+          <button class="menu-item" data-nav="workout" aria-current="page">Today</button>
+          <button class="menu-item" data-nav="history">History</button>
+        </nav>
+        <div class="menu-foot">
+          <p id="menuUser" class="menu-user"></p>
+          <button id="signOutBtn" class="menu-item">Sign out</button>
+        </div>
+      </div>
+    </div>
   </header>
   <main id="main">
     <!-- WORKOUT VIEW (js/workout.js) -->

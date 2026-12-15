@@ -4,6 +4,7 @@
 // ---------- Auth ----------
 function showSignIn() {
   user = null;
+  closeMenu();
   show($('loading'), false);
   show($('app'), false);
   show($('signIn'));
@@ -57,6 +58,31 @@ $('signInForm').addEventListener('submit', ev => {
     }
     // On success, onAuthStateChange below shows the app.
   });
+});
+
+// ---------- Menu (top right) ----------
+// A disclosure panel: the button says whether it's open; Escape or a tap outside
+// closes it; picking an item closes it too.
+function openMenu() {
+  $('menuUser').textContent = user?.email || '';
+  show($('menu'));
+  $('menuBtn').setAttribute('aria-expanded', 'true');
+  $('menu').querySelector('.menu-item').focus();
+}
+
+function closeMenu(refocus = false) {
+  if ($('menu').hidden) return;
+  show($('menu'), false);
+  $('menuBtn').setAttribute('aria-expanded', 'false');
+  if (refocus) $('menuBtn').focus();
+}
+
+$('menuBtn').addEventListener('click', () => ($('menu').hidden ? openMenu() : closeMenu()));
+document.addEventListener('click', ev => {
+  if (ev.target.closest('.menu-item') || !ev.target.closest('.menu-wrap')) closeMenu();
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && !$('menu').hidden) closeMenu(true);
 });
 
 $('signOutBtn').addEventListener('click', () => {

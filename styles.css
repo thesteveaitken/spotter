@@ -425,18 +425,48 @@ body.live main#main { padding-bottom: 0; }
   resize: vertical;
 }
 
-/* ---------- Top nav ---------- */
-.top-nav { display: flex; gap: 2px; margin-right: auto; margin-left: 12px; }
-.nav-btn {
+/* ---------- Header: logo (home) and menu ---------- */
+.home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid transparent;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
   border-radius: 10px;
   background: transparent;
-  color: var(--dim);
-  font-weight: 500;
+  font: inherit;
+  color: inherit;
 }
-.nav-btn[aria-current="page"] { color: var(--text); border-color: var(--control-line); background: var(--control); }
+.menu-wrap { position: relative; }
+.menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  min-width: 230px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--control-line);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.menu nav { display: flex; flex-direction: column; }
+.menu-item {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  font-size: 17px;
+}
+.menu-item:hover { background: var(--control); }
+.menu-item[aria-current="page"] { color: var(--signal); font-weight: 600; }
+.menu-foot { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--panel-line); }
+.menu-user { margin: 4px 12px 2px; font-size: 13px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- History ---------- */
 .warn { color: var(--warn); }
@@ -454,5 +484,6 @@ body.live main#main { padding-bottom: 0; }
 
 /* ---------- Logo (the mark from icons/icon.svg, inline) ---------- */
 .wordmark { display: inline-flex; align-items: center; gap: 8px; }
+.wordmark .home-btn { font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
 .logo { width: 24px; height: 24px; flex: 0 0 auto; }
 .logo-lg { display: block; width: 72px; height: 72px; margin-bottom: 16px; }

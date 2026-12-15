@@ -12,7 +12,7 @@ const HISTORY_LIMIT = 200; // enough for a long while; paging can come later
 // Switch between the top-level views (the live workout manages its own).
 function showView(name) {
   for (const v of ['workout', 'history', 'past']) show($(`view-${v}`), v === name);
-  document.querySelectorAll('header [data-nav]').forEach(b => {
+  document.querySelectorAll('#menu [data-nav]').forEach(b => {
     const on = b.dataset.nav === (name === 'past' ? 'history' : name);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
@@ -194,7 +194,7 @@ async function resumePast(id) {
   }
 }
 
-// Header nav (Today / History), the back button, and history rows.
+// Menu and logo nav (Today / History), the back button, and history rows.
 document.addEventListener('click', ev => {
   const nav = ev.target.closest('[data-nav]');
   if (nav) {
