@@ -424,3 +424,30 @@ body.live main#main { padding-bottom: 0; }
   color: var(--text);
   resize: vertical;
 }
+
+/* ---------- Top nav ---------- */
+.top-nav { display: flex; gap: 4px; margin-right: auto; margin-left: 16px; }
+.nav-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--dim);
+  font-weight: 500;
+}
+.nav-btn[aria-current="page"] { color: var(--text); border-color: var(--control-line); background: var(--control); }
+
+/* ---------- History ---------- */
+.warn { color: var(--warn); }
+.hist-row { gap: 4px; }
+.hist-top, .hist-bottom { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; }
+.hist-bottom .num { color: var(--text); }
+.back-btn { display: inline-flex; align-items: center; gap: 4px; margin: 4px 0 12px; padding-left: 8px; }
+.past-scores { display: flex; flex-wrap: wrap; gap: 8px 32px; margin-bottom: 8px; }
+.past-scores .btn-primary { margin-top: 4px; }
+.past-scores p { margin: 0; }
+.score { font-size: 28px; font-weight: 600; }
+.score .dim { font-size: 16px; font-weight: 400; }
+.past-notes { flex-basis: 100%; color: var(--text); }
+.ex .chip-sets { margin-top: 8px; }

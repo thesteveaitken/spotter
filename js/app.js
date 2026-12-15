@@ -25,8 +25,9 @@ function showApp(sessionUser) {
     resetProgressionState();
     resetWorkoutState();
     resetLiveState();
+    resetHistoryState();
     show($('view-live'), false);
-    show($('view-workout'));
+    showView('workout');
     loadWorkoutView();
   }
 }
