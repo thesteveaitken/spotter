@@ -37,13 +37,20 @@
   </header>
   <main id="main">
     <!-- WORKOUT VIEW (js/workout.js) -->
-    <nav id="sessionPicker" class="chips" aria-label="Planned sessions"></nav>
-    <div id="workoutBody"></div>
+    <div id="view-workout">
+      <nav id="sessionPicker" class="chips" aria-label="Planned sessions"></nav>
+      <div id="workoutBody"></div>
+    </div>
+    <!-- LIVE WORKOUT (js/live.js) -->
+    <div id="view-live" class="live-view" hidden></div>
   </main>
   <div id="startBar" class="start-bar" hidden>
     <button id="startBtn" class="btn-primary">Start workout</button>
   </div>
 </div>
+
+<!-- Bottom sheet for editing a set already done (js/live.js) -->
+<div id="editSheet" class="sheet-overlay"></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -52,6 +59,7 @@
 <script src="js/plan.js"></script>
 <script src="js/progression.js"></script>
 <script src="js/workout.js"></script>
+<script src="js/live.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

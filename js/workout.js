@@ -181,5 +181,5 @@ $('main').addEventListener('click', ev => {
 });
 
 $('startBtn').addEventListener('click', () => {
-  showToast('Live workout is the next piece to build.');
+  if (selectedSessionId) startLive(selectedSessionId);
 });

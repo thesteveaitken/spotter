@@ -203,3 +203,144 @@ main#main { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* ---------- Live workout (js/live.js), design v2 ----------
+   Fixed zones, same place in every phase: top bar, progress, exercise panel (with
+   controls), readout (grows), context line, buttons. Only the readout changes size. */
+body.live header, body.live .start-bar { display: none; }
+body.live main#main { padding-bottom: 0; }
+.live-view {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
+}
+.live-view p { margin: 0; }
+.signal { color: var(--signal); }
+.small { font-size: 14px; }
+.grow-x { flex: 1; min-width: 0; }
+.num.text { color: var(--text); }
+
+.live-head { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.live-clock { font-size: 18px; font-weight: 500; }
+.icon-btn {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--control);
+}
+.progress-wrap { display: flex; flex-direction: column; gap: 6px; }
+.progress { display: grid; gap: 4px; }
+.progress .seg {
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--signal) var(--fill), var(--control-line) var(--fill));
+}
+.progress-label { font-size: 12px; color: var(--dim); }
+.save-state { color: var(--warn); font-size: 14px; }
+
+/* Zone 3: exercise panel */
+.ex-panel { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; }
+.live-name { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-view .per { font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.ex-cues { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ex-cues.flag { color: var(--warn); }
+.controls { display: grid; gap: 12px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--panel-line); }
+.sheet .controls { margin-top: 0; padding-top: 0; border-top: 0; }
+.step-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.step {
+  flex: 0 0 44px;
+  min-width: 44px;
+  height: 50px;
+  border-radius: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--control);
+  font-size: 24px;
+  line-height: 1;
+}
+.controls:has(> :only-child) .step { flex-basis: 64px; }
+.step:active { background: var(--control-line); }
+.step-mid { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.step-mid .num { font-size: 28px; font-weight: 600; line-height: 1.1; }
+.step-mid .label { font-size: 11px; letter-spacing: 0.04em; white-space: nowrap; }
+
+/* Zone 4: the readout, the one big number */
+.readout {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  animation: readout-in 0.18s ease-out;
+}
+.readout.active { border-color: var(--signal); }
+@keyframes readout-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.big-clock { font-size: 104px; font-weight: 600; line-height: 1; }
+.big-num { font-size: 120px; font-weight: 600; line-height: 1; }
+.readout .dim { font-size: 16px; }
+.readout .small { font-size: 14px; }
+.bar { width: 100%; height: 6px; border-radius: 3px; background: var(--control-line); overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--signal); }
+.bar span.over { background: var(--warn); }
+#restOf.over { color: var(--warn); }
+
+/* Zone 5: context line (previous set / last session) */
+.context {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--panel-line);
+  border-radius: 12px;
+}
+.context .label { font-size: 11px; }
+.context-line { font-size: 14px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.context .icon-btn { width: 44px; height: 44px; }
+
+/* Zone 6: buttons. Same size and place in every phase. */
+.live-actions { display: flex; gap: 10px; height: 72px; }
+.live-actions .btn-primary { flex: 1; min-height: 0; height: 100%; font-size: 1.35rem; }
+.square-btn {
+  flex: 0 0 72px;
+  border-radius: 16px;
+  border: 1px solid var(--control-line);
+  background: var(--control);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Bottom sheet (edit a set) */
+.sheet-overlay {
+  position: fixed;
+  inset: 0;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 10;
+}
+.sheet-overlay.open { display: flex; }
+.sheet {
+  width: 100%;
+  max-width: 640px;
+  padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+  background: var(--panel);
+  border-top: 1px solid var(--panel-line);
+  border-radius: 18px 18px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
+.sheet-actions .btn-quiet { min-height: 64px; }
