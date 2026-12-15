@@ -426,7 +426,7 @@ body.live main#main { padding-bottom: 0; }
 }
 
 /* ---------- Top nav ---------- */
-.top-nav { display: flex; gap: 4px; margin-right: auto; margin-left: 16px; }
+.top-nav { display: flex; gap: 2px; margin-right: auto; margin-left: 12px; }
 .nav-btn {
   min-height: 44px;
   padding: 0 12px;
@@ -451,3 +451,8 @@ body.live main#main { padding-bottom: 0; }
 .score .dim { font-size: 16px; font-weight: 400; }
 .past-notes { flex-basis: 100%; color: var(--text); }
 .ex .chip-sets { margin-top: 8px; }
+
+/* ---------- Logo (the mark from icons/icon.svg, inline) ---------- */
+.wordmark { display: inline-flex; align-items: center; gap: 8px; }
+.logo { width: 24px; height: 24px; flex: 0 0 auto; }
+.logo-lg { display: block; width: 72px; height: 72px; margin-bottom: 16px; }

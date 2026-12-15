@@ -21,6 +21,7 @@ Sibling app: **CalTal** (calorie/macro tracker, Supabase backend, Google sign-in
 ## Run and files
 - **Local:** from the project folder, `python3 -m http.server 8001`, open http://localhost:8001 (8001 so it can run beside CalTal on 8000). Hard-refresh after edits.
 - Project ref `tfmxdbxgqxahsgxckqpl`; URL and publishable key are in `js/core.js`.
+- `icons/` (favicon, SVG, 192/512 PNGs, apple-touch icon) and `manifest.webmanifest` (add to home screen, standalone). The logo mark is also inlined in `index.html` (header and sign-in) without its background square; if the logo changes, update both.
 - `index.html` (markup), `styles.css` (instrument-panel tokens), then scripts in this order:
   - `js/core.js`: client, helpers (`$`, `show`, `must`, `withBusy`, `newId`, `ymd`, `isoDow`, `dayStart`, `addDays`, `fmtDate`), toast.
   - `js/plan.js`: `loadPlan()`: active block, `plannedSessions`, `plannedBySession` (planned exercises with `exercise` embedded).
