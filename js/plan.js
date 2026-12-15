@@ -44,3 +44,19 @@ const sessionForDow = dow => plannedSessions.find(s => s.day_of_week === dow) ||
 
 // Days from today until the next `dow` (0 = today).
 const daysUntilDow = dow => (dow - isoDow(new Date()) + 7) % 7;
+
+// The block's weeks as ISO weeks (Mon–Sun): the Monday of each, first to last.
+// Week 1 is the week start_date falls in; days before start_date aren't part of the block.
+function blockWeeks() {
+  const first = weekOf(activeBlock.start_date);
+  return Array.from({ length: activeBlock.weeks }, (_, i) => addDays(first, i * 7));
+}
+
+// "week 2 of 6", "starts Dec 16" or "finished (6 weeks)", for today.
+function blockWeekText() {
+  const today = todayStr();
+  if (today < activeBlock.start_date) return `starts ${fmtDate(activeBlock.start_date)}`;
+  const week = blockWeeks().indexOf(weekOf(today)) + 1;
+  if (!week) return `finished (${activeBlock.weeks} weeks)`;
+  return `week ${week} of ${activeBlock.weeks}`;
+}

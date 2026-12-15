@@ -2,18 +2,26 @@
 // shows what was logged against what was planned. Read-only for now.
 
 let historySessions = []; // sessions as listed, newest first
+let pastFrom = 'history';  // the view one past workout was opened from: 'history' or 'plan'
 
 function resetHistoryState() {
   historySessions = [];
+  pastFrom = 'history';
 }
+
+// Columns for session lists (History and Plan), so either can open a past workout.
+const SESSION_LIST_COLUMNS = 'id, planned_session_id, performed_on, started_at, ended_at, shoulder_pain, session_rpe, notes, planned:planned_sessions(label), sets(count)';
+
+// A session already loaded by History or Plan.
+const knownSession = id => historySessions.find(x => x.id === id) || overviewSessions.find(x => x.id === id);
 
 const HISTORY_LIMIT = 200; // enough for a long while; paging can come later
 
 // Switch between the top-level views (the live workout manages its own).
 function showView(name) {
-  for (const v of ['workout', 'history', 'past']) show($(`view-${v}`), v === name);
+  for (const v of ['workout', 'plan', 'history', 'past']) show($(`view-${v}`), v === name);
   document.querySelectorAll('#menu [data-nav]').forEach(b => {
-    const on = b.dataset.nav === (name === 'past' ? 'history' : name);
+    const on = b.dataset.nav === (name === 'past' ? pastFrom : name);
     if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
   if (name !== 'workout') show($('startBar'), false);
@@ -27,7 +35,7 @@ async function openHistory() {
   try {
     // sets(count) asks the database for each session's number of sets in the same query.
     historySessions = await must(sb.from('sessions')
-      .select('id, planned_session_id, performed_on, started_at, ended_at, shoulder_pain, session_rpe, notes, planned:planned_sessions(label), sets(count)')
+      .select(SESSION_LIST_COLUMNS)
       .order('performed_on', { ascending: false })
       .order('started_at', { ascending: false })
       .limit(HISTORY_LIMIT));
@@ -38,9 +46,6 @@ async function openHistory() {
   }
   renderHistory();
 }
-
-// The Monday of a date's week (YYYY-MM-DD), for grouping.
-const weekOf = dateStr => addDays(dateStr, 1 - isoDow(dayStart(dateStr)));
 
 const sessionLabel = s => s.planned?.label || 'Workout';
 const setCount = s => s.sets?.[0]?.count ?? 0;
@@ -85,9 +90,10 @@ function historyRow(s) {
 }
 
 // ---------- One past workout ----------
-async function openPastSession(id) {
-  const s = historySessions.find(x => x.id === id);
+async function openPastSession(id, from = 'history') {
+  const s = knownSession(id);
   if (!s) return;
+  pastFrom = from;
   showView('past');
   const body = $('view-past');
   body.innerHTML = '<p class="dim pad">Loading…</p>';
@@ -113,9 +119,9 @@ async function openPastSession(id) {
   renderPast(s, sets, planned);
 }
 
-const backHtml = () => `<button class="btn-quiet back-btn" data-nav="history">
+const backHtml = () => `<button class="btn-quiet back-btn" data-nav="${pastFrom}">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-    History</button>`;
+    ${pastFrom === 'plan' ? 'Plan' : 'History'}</button>`;
 
 function renderPast(s, sets, planned) {
   // Planned exercises in plan order, each with its logged sets; then anything logged
@@ -177,7 +183,7 @@ function pastRow(ex, sets, pe, tag) {
 
 // Reopen an unfinished workout (any day) in the live view, to finish or discard it.
 async function resumePast(id) {
-  const s = historySessions.find(x => x.id === id);
+  const s = knownSession(id);
   if (!s) return;
   try {
     await loadPlan();
@@ -194,16 +200,17 @@ async function resumePast(id) {
   }
 }
 
-// Menu and logo nav (Today / History), the back button, and history rows.
+// Menu and logo nav (Today / Plan / History), the back button, and rows that open a past workout.
 document.addEventListener('click', ev => {
   const nav = ev.target.closest('[data-nav]');
   if (nav) {
     if (nav.dataset.nav === 'history') openHistory();
+    else if (nav.dataset.nav === 'plan') openPlanOverview();
     else { showView('workout'); loadWorkoutView(); }
     return;
   }
   const row = ev.target.closest('[data-past]');
-  if (row) openPastSession(row.dataset.past);
+  if (row) openPastSession(row.dataset.past, row.dataset.from || 'history');
   const res = ev.target.closest('[data-resume]');
   if (res) resumePast(res.dataset.resume);
 });

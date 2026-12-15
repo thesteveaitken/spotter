@@ -482,6 +482,42 @@ body.live main#main { padding-bottom: 0; }
 .past-notes { flex-basis: 100%; color: var(--text); }
 .ex .chip-sets { margin-top: 8px; }
 
+/* ---------- Plan overview ---------- */
+.week {
+  margin-top: 12px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 14px;
+  padding: 12px 6px 6px;
+  scroll-margin-top: 8px;
+}
+.week.current { border-color: var(--signal); }
+.week.current .week-head .label { color: var(--signal); }
+.week-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 8px 6px; }
+.week-range { margin-left: 4px; font-family: var(--mono); letter-spacing: 0; text-transform: none; color: var(--dim); }
+.week-head .num { color: var(--text); }
+.week-rows { list-style: none; margin: 0; padding: 0; }
+.week-row {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+}
+.week-row:hover { background: var(--control); }
+.week-rows li + li .week-row { border-top: 1px solid var(--panel-line); border-radius: 0; }
+.week-day { flex: 0 0 2.6em; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+.week-what { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.week-what .row-main { font-size: 16px; }
+.week-status { flex: 0 0 auto; font-size: 14px; text-align: right; }
+.week-status.done { color: var(--signal); }
+.week-status.today { color: var(--text); font-weight: 600; }
+
 /* ---------- Logo (the mark from icons/icon.svg, inline) ---------- */
 .wordmark { display: inline-flex; align-items: center; gap: 8px; }
 .wordmark .home-btn { font-size: inherit; font-weight: inherit; letter-spacing: inherit; }

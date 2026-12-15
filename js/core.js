@@ -25,6 +25,8 @@ function addDays(dateStr, n) {
   d.setDate(d.getDate() + n);
   return ymd(d);
 }
+// The Monday of a date's ISO week (YYYY-MM-DD). Weeks run Mon–Sun throughout the app.
+const weekOf = dateStr => addDays(dateStr, 1 - isoDow(dayStart(dateStr)));
 const fmtDate = dateStr => dayStart(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); // "Dec 16"
 
 // A new row id made in the browser, so the app knows a new row's id without reading it back.

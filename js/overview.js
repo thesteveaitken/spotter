@@ -1,0 +1,152 @@
+// overview.js: the plan overview ("Plan" in the menu): each week of the active block
+// with its planned sessions marked done, in progress, to do or missed.
+// Shifting happens by doing: a planned session counts as done if it was logged on any
+// day of that ISO week, and shows the day it was actually done. Nothing extra is stored.
+
+let overviewSessions = []; // performed sessions within the active block's weeks, oldest first
+
+function resetOverviewState() {
+  overviewSessions = [];
+}
+
+async function openPlanOverview() {
+  showView('plan');
+  const body = $('view-plan');
+  body.innerHTML = '<p class="dim pad">Loading…</p>';
+  try {
+    await loadPlan();
+    overviewSessions = [];
+    if (activeBlock) {
+      const weeks = blockWeeks();
+      overviewSessions = await must(sb.from('sessions')
+        .select(SESSION_LIST_COLUMNS)
+        .gte('performed_on', weeks[0])
+        .lte('performed_on', addDays(weeks[weeks.length - 1], 6))
+        .order('performed_on')
+        .order('started_at'));
+    }
+  } catch (e) {
+    console.error(e);
+    body.innerHTML = '<p class="form-error pad">Could not load the plan. Try again.</p>';
+    return;
+  }
+  renderPlanOverview();
+}
+
+function renderPlanOverview() {
+  const body = $('view-plan');
+  if (!activeBlock || !plannedSessions.length) {
+    body.innerHTML = `<section class="panel"><h2 class="panel-title">No active plan</h2>
+      <p class="dim">Ask the coach for a block. Once it's loaded, its weeks show here.</p></section>`;
+    return;
+  }
+  const weeks = blockWeeks();
+  const last = addDays(weeks[weeks.length - 1], 6);
+  body.innerHTML = `
+    <section class="session-head">
+      <p class="label">Plan · ${escapeHtml(blockWeekText())}</p>
+      <h2 class="session-title">${escapeHtml(activeBlock.name)}</h2>
+      <p class="session-meta"><span>${escapeHtml(fmtDate(activeBlock.start_date))} – ${escapeHtml(fmtDate(last))}</span></p>
+      ${activeBlock.notes ? `<p class="dim">${escapeHtml(activeBlock.notes)}</p>` : ''}
+    </section>
+    ${weeks.map((m, i) => weekPanel(m, i + 1)).join('')}`;
+  // Weeks run in order; bring this week into view (past weeks above, future below).
+  const cur = body.querySelector('.week.current');
+  if (cur && cur !== body.querySelector('.week')) cur.scrollIntoView({ block: 'start' });
+}
+
+// Planned sessions in weekday order (Mon … Sun), "any day" ones last.
+const byWeekday = () => [...plannedSessions].sort((a, b) =>
+  (a.day_of_week ?? 8) - (b.day_of_week ?? 8) || a.sort_order - b.sort_order);
+
+function weekPanel(monday, n) {
+  const today = todayStr();
+  const sunday = addDays(monday, 6);
+  const current = monday === weekOf(today);
+  const over = sunday < today;
+  const inWeek = overviewSessions.filter(s => s.performed_on >= monday && s.performed_on <= sunday);
+  const used = new Set();
+  const rows = [];
+  let planned = 0, done = 0;
+  for (const p of byWeekday()) {
+    const date = p.day_of_week ? addDays(monday, p.day_of_week - 1) : null;
+    if (date && date < activeBlock.start_date) continue; // before the block began
+    const mine = inWeek.filter(s => s.planned_session_id === p.id);
+    mine.forEach(s => used.add(s.id));
+    if (!p.is_optional) {
+      planned++;
+      if (mine.some(isFinished)) done++;
+    }
+    rows.push({ day: p.day_of_week ?? 8, html: plannedRow(p, date, mine, { today, current, over }) });
+  }
+  // Workouts that match no planned session of this block (ad hoc, or another block's),
+  // after any planned session on the same weekday.
+  for (const s of inWeek.filter(x => !used.has(x.id))) {
+    rows.push({ day: isoDow(dayStart(s.performed_on)) + 0.5, html: extraRow(s) });
+  }
+  rows.sort((a, b) => a.day - b.day); // stable: planned order kept within a day
+
+  const range = `${fmtDate(monday)} – ${fmtDate(sunday)}`;
+  const tally = monday > today ? '' : `<span class="num">${done} of ${planned}</span> done`;
+  return `<section class="week${current ? ' current' : ''}" aria-labelledby="week-${n}">
+    <div class="week-head">
+      <h3 class="label" id="week-${n}">Week ${n}${current ? ' · this week' : ''} <span class="week-range">${escapeHtml(range)}</span></h3>
+      <span class="row-sub">${tally}</span>
+    </div>
+    <ul class="week-rows">${rows.map(r => r.html).join('')}</ul>
+  </section>`;
+}
+
+// One planned session in one week. A row with a logged workout opens it; otherwise
+// the row opens the session's targets in the workout view (where it can be started today).
+function plannedRow(p, date, mine, { today, current, over }) {
+  const finished = mine.filter(isFinished);
+  let status = '', cls = '', target = `data-open-session="${p.id}"`;
+  if (finished.length) {
+    status = `<span aria-hidden="true">✓ </span>Done ${finished.map(s => dayName(isoDow(dayStart(s.performed_on)))).join(', ')}`;
+    cls = 'done';
+    target = `data-past="${finished[0].id}" data-from="plan"`;
+  } else if (mine.length) {
+    const s = mine[mine.length - 1];
+    status = s.performed_on === today ? 'In progress' : 'Not finished';
+    cls = 'warn';
+    target = `data-past="${s.id}" data-from="plan"`;
+  } else if (over) {
+    status = p.is_optional ? 'Not done' : 'Missed';
+    cls = 'dim';
+  } else if (current) {
+    status = date === today ? 'Today' : 'To do';
+    cls = date === today ? 'today' : '';
+  }
+  const when = date ? fmtDate(date) : 'Any day';
+  return `<li><button class="week-row" ${target}>
+      <span class="week-day">${escapeHtml(dayName(p.day_of_week))}</span>
+      <span class="week-what">
+        <span class="row-main">${escapeHtml(p.label)}</span>
+        <span class="row-sub">${escapeHtml(when)}${p.is_optional ? ' · optional' : ''}</span>
+      </span>
+      <span class="week-status ${cls}">${status}</span>
+    </button></li>`;
+}
+
+function extraRow(s) {
+  const status = isFinished(s) ? '<span aria-hidden="true">✓ </span>Done'
+    : s.performed_on === todayStr() ? 'In progress' : 'Not finished';
+  return `<li><button class="week-row" data-past="${s.id}" data-from="plan">
+      <span class="week-day">${escapeHtml(dayName(isoDow(dayStart(s.performed_on))))}</span>
+      <span class="week-what">
+        <span class="row-main">${escapeHtml(sessionLabel(s))}</span>
+        <span class="row-sub">${escapeHtml(fmtDate(s.performed_on))} · not in this week's plan</span>
+      </span>
+      <span class="week-status ${isFinished(s) ? 'done' : 'warn'}">${status}</span>
+    </button></li>`;
+}
+
+// A planned session's row with nothing logged: show its targets in the workout view.
+$('main').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-open-session]');
+  if (!b) return;
+  selectedSessionId = b.dataset.openSession;
+  showView('workout');
+  loadWorkoutView();
+});

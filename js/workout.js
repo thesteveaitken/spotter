@@ -200,13 +200,7 @@ function estimateMinutes(list, targets) {
   return Math.max(1, Math.round(secs / 60));
 }
 
-function blockWeekLabel() {
-  const days = Math.floor((dayStart(todayStr()) - dayStart(activeBlock.start_date)) / 86400000);
-  const week = Math.floor(days / 7) + 1;
-  if (week < 1) return `${activeBlock.name} · starts ${fmtDate(activeBlock.start_date)}`;
-  if (week > activeBlock.weeks) return `${activeBlock.name} · finished (${activeBlock.weeks} weeks)`;
-  return `${activeBlock.name} · week ${week} of ${activeBlock.weeks}`;
-}
+const blockWeekLabel = () => `${activeBlock.name} · ${blockWeekText()}`;
 
 const relDays = n => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days (${fmtDate(addDays(todayStr(), n))})`);
 
