@@ -86,6 +86,8 @@ function targetsFor(pe) {
       t.amounts = fill(pe.rep_min);
     }
   }
+  // Mobility is a routine to complete, not something to build up: always the full time.
+  if (timed && ex.pattern === 'mobility') t.amounts = fill(pe.rep_max);
   if (ex.equipment === 'dumbbell' && t.load != null && t.load > DUMBBELL_MAX) t.load = DUMBBELL_MAX;
   return t;
 }

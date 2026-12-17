@@ -43,7 +43,7 @@ function buildSlots(list) {
       warmupSets(pe, t).forEach((w, k, all) => slots.push({
         id: newId(), pe, group: g, round: -1, setNo: k + 1, warmup: true, wuCount: all.length, rest: w.rest,
         timed: pe.exercise.measure === 'time',
-        weight: w.weight, amount: w.amount, notes: t.notes, last: t.last,
+        weight: w.weight, amount: w.amount, target: w.amount, notes: t.notes, last: t.last,
         status: 'pending', startedAt: null, completedAt: null,
       }));
     }
@@ -55,7 +55,7 @@ function buildSlots(list) {
         slots.push({
           id: newId(), pe, group: g, round: r, setNo: r + 1, warmup: false,
           timed: pe.exercise.measure === 'time',
-          weight: t.load, amount: t.amounts[r], notes: t.notes, last: t.last,
+          weight: t.load, amount: t.amounts[r], target: t.amounts[r], notes: t.notes, last: t.last,
           status: 'pending', startedAt: null, completedAt: null,
         });
       }
@@ -283,23 +283,75 @@ window.addEventListener('online', retryFailed);
 // working sets of that exercise too (a weight change usually holds); a warm-up's weight,
 // and reps or time, are per set.
 function adjust(target, field, dir) {
+  if (field === 'w') setValue(target, 'w', (target.weight || 0) + dir * (Number(target.pe.exercise.load_increment) || 5));
+  else setValue(target, 'a', (target.amount || 0) + dir * (target.timed ? TIME_STEP : 1));
+}
+
+// Set a weight or amount (from a stepper or typed), within limits.
+function setValue(target, field, v) {
   if (field === 'w') {
-    const inc = Number(target.pe.exercise.load_increment) || 5;
     const max = target.pe.exercise.equipment === 'dumbbell' ? DUMBBELL_MAX : Infinity;
-    const w = Math.min(max, Math.max(0, (target.weight || 0) + dir * inc));
+    const w = Math.min(max, Math.max(0, Math.round(v * 100) / 100));
     if (target === live.editing?.draft || target.warmup) { target.weight = w; return; }
     for (const s of live.slots) if (s.pe === target.pe && !s.warmup && s.status === 'pending' && s.setNo >= target.setNo) s.weight = w;
     target.weight = w;
   } else {
-    const step = target.timed ? TIME_STEP : 1;
-    target.amount = Math.max(target.timed ? step : 0, (target.amount || 0) + dir * step);
+    target.amount = Math.max(target.timed ? 1 : 0, Math.round(v));
   }
+}
+
+// Typed values. Weight: a number (decimals allowed). Reps: a whole number. Time, on a
+// keypad with no colon, like a microwave: the last two digits are seconds ("600" = 6:00,
+// "45" = 0:45, "219" = 2:19); "2:19" also works. Returns null if it isn't a number.
+function parseTyped(text, field, timed) {
+  const t = text.trim();
+  if (!t) return null;
+  if (field === 'w') { const n = Number(t.replace(',', '.')); return Number.isFinite(n) ? n : null; }
+  if (!timed) return /^\d+$/.test(t) ? Number(t) : null;
+  const m = t.match(/^(\d+):(\d{1,2})$/);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  if (!/^\d+$/.test(t)) return null;
+  return t.length <= 2 ? Number(t) : Math.floor(Number(t) / 100) * 60 + (Number(t) % 100);
+}
+
+// Swap a stepper's number for a keypad input; Enter or leaving the field applies it,
+// Escape (or an empty / invalid entry) keeps the old value.
+function startTyping(b) {
+  const { ref, field } = b.dataset;
+  const target = ref === 'edit' ? live.editing.draft : live.slots[live.idx];
+  const input = document.createElement('input');
+  input.className = 'step-input';
+  input.type = 'text';
+  input.inputMode = field === 'w' ? 'decimal' : 'numeric';
+  input.enterKeyHint = 'done';
+  input.autocomplete = 'off';
+  input.placeholder = b.querySelector('.num').textContent;
+  input.setAttribute('aria-label', b.getAttribute('aria-label'));
+  let done = false;
+  const finish = apply => {
+    if (done) return;
+    done = true;
+    const v = apply ? parseTyped(input.value, field, target.timed) : null;
+    if (v != null) setValue(target, field, v);
+    // Put the number back in place rather than redrawing: this often runs on blur,
+    // when the tap that caused it (Save, Done ...) still has to land on its button.
+    b.querySelector('.num').textContent = field === 'w' ? fmtWeight(target.weight) : amountText(target);
+    input.replaceWith(b);
+    if (ref !== 'edit') refreshValues();
+  };
+  input.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+    else if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  b.replaceWith(input);
+  input.focus();
 }
 
 // ---------- Editing a set already done ----------
 function openEdit(i) {
   const s = live.slots[i];
-  live.editing = { i, draft: { pe: s.pe, timed: s.timed, weight: s.weight, amount: s.amount, setNo: s.setNo, warmup: s.warmup } };
+  live.editing = { i, draft: { pe: s.pe, timed: s.timed, weight: s.weight, amount: s.amount, target: s.target, setNo: s.setNo, warmup: s.warmup } };
   renderEdit();
 }
 
@@ -478,14 +530,15 @@ function exercisePanel(s, lead) {
 function controlsHtml(s, ref) {
   const cells = [];
   if (s.weight != null) cells.push(stepRow(ref, 'w', fmtWeight(s.weight), unitFor(s.pe), 'weight'));
-  cells.push(stepRow(ref, 'a', amountText(s), s.timed ? 'target' : 'reps', s.timed ? 'time' : 'reps'));
+  // A set being edited is already done: its time is what was recorded, not a target.
+  cells.push(stepRow(ref, 'a', amountText(s), s.timed ? (ref === 'edit' ? 'time' : 'target') : 'reps', s.timed ? 'time' : 'reps'));
   return `<div class="controls" style="grid-template-columns: repeat(${cells.length}, minmax(0, 1fr))">${cells.join('')}</div>`;
 }
 
 function stepRow(ref, field, value, unit, what) {
   return `<div class="step-row">
       <button class="step" data-act="adj" data-ref="${ref}" data-field="${field}" data-dir="-1" aria-label="Less ${what}">−</button>
-      <div class="step-mid"><span class="num"${ref === 'cur' ? ` data-bind="${field}"` : ''}>${value}</span><span class="label">${unit}</span></div>
+      <div class="step-mid"><button class="step-val" data-act="type" data-ref="${ref}" data-field="${field}" aria-label="Type ${what}"><span class="num"${ref === 'cur' ? ` data-bind="${field}"` : ''}>${value}</span></button><span class="label">${unit}</span></div>
       <button class="step" data-act="adj" data-ref="${ref}" data-field="${field}" data-dir="1" aria-label="More ${what}">+</button>
     </div>`;
 }
@@ -744,6 +797,8 @@ function renderEdit() {
   ov.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="editTitle">
       <h2 id="editTitle" class="live-name">Edit ${escapeHtml(d.pe.exercise.name)} · ${setShort(d)}</h2>
       ${controlsHtml(d, 'edit')}
+      ${d.timed && d.target != null && d.amount !== d.target
+        ? `<button class="btn-small use-target" data-act="use-target">Use target <span class="num">${fmtSecs(d.target)}</span></button>` : ''}
       <div class="sheet-actions">
         <button class="btn-quiet" data-act="edit-cancel">Cancel</button>
         <button class="btn-primary" data-act="edit-save">Save</button>
@@ -771,6 +826,8 @@ function onLiveClick(ev) {
   else if (act === 'jump') jumpTo(Number(b.dataset.k));
   else if (act === 'skip') skipExercise(Number(b.dataset.k));
   else if (act === 'skip-warmup') skipWarmups();
+  else if (act === 'type') startTyping(b);
+  else if (act === 'use-target') { live.editing.draft.amount = live.editing.draft.target; renderEdit(); }
   else if (act === 'edit-from-list') openEdit(Number(b.dataset.i));
   else if (act === 'finish') goFinish();
   else if (act === 'back') backToPlan();

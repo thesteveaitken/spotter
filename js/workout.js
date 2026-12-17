@@ -14,6 +14,10 @@ function resetWorkoutState() {
 
 // Today's unfinished workout (no shoulder pain recorded yet) for a session of the active plan.
 const openSessionToday = () => todaySessions.find(s => s.shoulder_pain == null && plannedBySession.has(s.planned_session_id)) || null;
+// A planned session worked on today (finished or still open): it counts as today's,
+// whatever day it was planned for ("shifting happens by doing").
+const doneOrOpenToday = id => todaySessions.some(s => s.planned_session_id === id);
+
 // The latest finished workout today for a planned session (todaySessions is newest first), or null.
 const doneToday = plannedSessionId => todaySessions.find(s => s.shoulder_pain != null && s.planned_session_id === plannedSessionId) || null;
 
@@ -49,7 +53,9 @@ async function loadWorkoutView() {
   }
   if (open) selectedSessionId = open.planned_session_id;
   if (!plannedSessions.some(s => s.id === selectedSessionId)) {
-    selectedSessionId = sessionForDow(isoDow(new Date()))?.id ?? null;
+    selectedSessionId = sessionForDow(isoDow(new Date()))?.id
+      ?? todaySessions.find(x => plannedSessions.some(p => p.id === x.planned_session_id))?.planned_session_id
+      ?? null;
   }
   renderWorkout();
 }
@@ -75,8 +81,11 @@ function renderWorkout() {
   const list = plannedBySession.get(s.id) || [];
   const targets = new Map(list.map(pe => [pe.id, targetsFor(pe)]));
   const until = s.day_of_week ? daysUntilDow(s.day_of_week) : null;
-  const when = until === 0 ? 'today' : until == null ? '' : `next: ${relDays(until)}`;
-  const meta = [dayName(s.day_of_week), when, s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
+  // Planned for another day but done (or started) today: say when it was planned.
+  const movedHere = until !== 0 && doneOrOpenToday(s.id);
+  const when = movedHere ? '' : until === 0 ? 'today' : until == null ? '' : `next: ${relDays(until)}`;
+  const day = movedHere ? (s.day_of_week ? `Planned ${dayName(s.day_of_week)}` : 'Done today') : dayName(s.day_of_week);
+  const meta = [day, when, s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
   const done = doneToday(s.id);
 
   body.innerHTML = `
@@ -140,15 +149,16 @@ function renderRestDay() {
   showResumeBar();
 }
 
+// Chips: today's sessions first, labelled "Today" (the one planned for today's weekday,
+// and any planned session worked on today); "Rest day" only when there is neither.
 function renderSessionPicker() {
   const todayDow = isoDow(new Date());
+  const isToday = s => s.day_of_week === todayDow || doneOrOpenToday(s.id);
+  const today = plannedSessions.filter(isToday);
   const chips = [];
-  if (!sessionForDow(todayDow) && plannedSessions.length) {
-    chips.push(chip(null, 'Today', 'Rest day'));
-  }
-  for (const s of plannedSessions) {
-    chips.push(chip(s.id, s.day_of_week === todayDow ? 'Today' : dayName(s.day_of_week), s.label));
-  }
+  if (!today.length && plannedSessions.length) chips.push(chip(null, 'Today', 'Rest day'));
+  for (const s of today) chips.push(chip(s.id, 'Today', s.label));
+  for (const s of plannedSessions.filter(x => !isToday(x))) chips.push(chip(s.id, dayName(s.day_of_week), s.label));
   $('sessionPicker').innerHTML = chips.join('');
 }
 

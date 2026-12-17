@@ -272,6 +272,20 @@ body.live main#main { padding-bottom: 0; }
 .step-mid { display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .step-mid .num { font-size: 28px; font-weight: 600; line-height: 1.1; }
 .step-mid .label { font-size: 11px; letter-spacing: 0.04em; white-space: nowrap; }
+/* Tap the number to type it */
+.step-val { min-width: 64px; min-height: 44px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; }
+.step-val:active { background: var(--control); }
+.step-input {
+  width: 5.5ch;
+  min-height: 44px;
+  padding: 0 4px;
+  font-family: var(--mono);
+  font-size: 26px;
+  font-weight: 600;
+  text-align: center;
+  border-color: var(--signal);
+}
+.use-target { margin: 0 auto 12px; display: block; }
 
 /* Zone 4: the readout, the one big number */
 .readout {
@@ -288,6 +302,7 @@ body.live main#main { padding-bottom: 0; }
 @keyframes readout-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .big-clock { font-size: 104px; font-weight: 600; line-height: 1; }
 .big-num { font-size: 120px; font-weight: 600; line-height: 1; }
+.readout > .label { font-size: 18px; letter-spacing: 0.1em; }
 .readout .dim { font-size: 16px; }
 .readout .small { font-size: 14px; }
 .bar { width: 100%; height: 6px; border-radius: 3px; background: var(--control-line); overflow: hidden; }
