@@ -484,6 +484,13 @@ body.live main#main { padding-bottom: 0; }
 .past-notes { flex-basis: 100%; color: var(--text); }
 .ex .chip-sets { margin-top: 8px; }
 
+/* Today: a session finished today */
+.nowrap { white-space: nowrap; }
+.done-panel { margin-bottom: 8px; border-color: var(--signal); gap: 2px; }
+.done-panel .row-main { color: var(--signal); }
+.done-panel .num { color: var(--text); }
+.again-btn { width: 100%; margin-top: 16px; min-height: 52px; }
+
 /* ---------- Plan overview ---------- */
 .week {
   margin-top: 12px;

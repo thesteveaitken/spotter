@@ -14,7 +14,8 @@ function resetWorkoutState() {
 
 // Today's unfinished workout (no shoulder pain recorded yet) for a session of the active plan.
 const openSessionToday = () => todaySessions.find(s => s.shoulder_pain == null && plannedBySession.has(s.planned_session_id)) || null;
-const doneToday = plannedSessionId => todaySessions.some(s => s.shoulder_pain != null && s.planned_session_id === plannedSessionId);
+// The latest finished workout today for a planned session (todaySessions is newest first), or null.
+const doneToday = plannedSessionId => todaySessions.find(s => s.shoulder_pain != null && s.planned_session_id === plannedSessionId) || null;
 
 const SEC_PER_REP = 4;    // estimate: time per rep
 const SET_SETUP = 20;     // estimate: getting into position, per set
@@ -28,7 +29,7 @@ async function loadWorkoutView() {
   try {
     await loadPlan();
     todaySessions = await must(sb.from('sessions')
-      .select('id, planned_session_id, performed_on, started_at, shoulder_pain')
+      .select(SESSION_LIST_COLUMNS)
       .eq('performed_on', todayStr()).order('started_at', { ascending: false }));
     open = openSessionToday();
     // The open workout's own sets must not count as "last time" for its targets.
@@ -75,7 +76,8 @@ function renderWorkout() {
   const targets = new Map(list.map(pe => [pe.id, targetsFor(pe)]));
   const until = s.day_of_week ? daysUntilDow(s.day_of_week) : null;
   const when = until === 0 ? 'today' : until == null ? '' : `next: ${relDays(until)}`;
-  const meta = [dayName(s.day_of_week), when, s.is_optional ? 'optional' : '', doneToday(s.id) ? 'done today' : ''].filter(Boolean).join(' · ');
+  const meta = [dayName(s.day_of_week), when, s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
+  const done = doneToday(s.id);
 
   body.innerHTML = `
     <section class="session-head">
@@ -84,11 +86,24 @@ function renderWorkout() {
       <p class="session-meta"><span>${escapeHtml(meta)}</span><span class="num">~${estimateMinutes(list, targets)} min</span></p>
       ${s.notes ? `<p class="dim">${escapeHtml(s.notes)}</p>` : ''}
     </section>
-    <ol class="ex-list">${list.map(pe => exerciseRow(pe, targets.get(pe.id), list)).join('')}</ol>`;
+    ${done ? donePanel(done) : ''}
+    <ol class="ex-list">${list.map(pe => exerciseRow(pe, targets.get(pe.id), list)).join('')}</ol>
+    ${done ? '<button class="btn-quiet again-btn" data-start-again>Do it again</button>' : ''}`;
 
-  $('startBtn').textContent = doneToday(s.id) ? 'Start again' : until === 0 ? 'Start workout' : 'Start it today';
-  show($('startBar'));
+  // Done today: no big Start button (it read as the next thing to do); "Do it again" sits below the list.
+  $('startBtn').textContent = until === 0 ? 'Start workout' : 'Start it today';
+  show($('startBar'), !done);
   showResumeBar();
+}
+
+// "Done today" summary at the top of a session finished today; opens the logged workout.
+function donePanel(w) {
+  const n = setCount(w);
+  const facts = [durationText(w), `${n} set${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+  return `<button class="row-btn done-panel" data-past="${w.id}" data-from="workout">
+      <span class="row-main"><span aria-hidden="true">✓ </span>Done today</span>
+      <span class="row-sub">${facts} · Shoulder <span class="num">${w.shoulder_pain}</span> · Effort <span class="num">${w.session_rpe}</span></span>
+    </button>`;
 }
 
 // A workout left open today: the Start bar becomes "Resume", whatever is shown.
@@ -148,7 +163,7 @@ function exerciseRow(pe, t, list) {
   const timed = ex.measure === 'time';
   const tag = supersetTag(pe, list);
   const unit = ex.equipment === 'dumbbell' ? 'lb each' : 'lb';
-  const load = t.load != null ? ` <span class="at">@</span> <span class="num">${fmtWeight(t.load)}</span> <span class="unit">${unit}</span>` : '';
+  const load = t.load != null ? ` <span class="nowrap"><span class="at">@</span> <span class="num">${fmtWeight(t.load)}</span> <span class="unit">${unit}</span></span>` : '';
   const cues = [
     pe.target_rir != null ? `Stop with ${pe.target_rir} in the tank` : '',
     ex.shoulder_note || '',
@@ -219,6 +234,10 @@ const relDays = n => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days (
 $('main').addEventListener('click', ev => {
   const b = ev.target.closest('[data-session]');
   if (b) selectSession(b.dataset.session || null);
+});
+
+$('main').addEventListener('click', ev => {
+  if (ev.target.closest('[data-start-again]') && selectedSessionId) startLive(selectedSessionId);
 });
 
 $('startBtn').addEventListener('click', async () => {

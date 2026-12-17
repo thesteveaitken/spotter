@@ -490,17 +490,31 @@ function stepRow(ref, field, value, unit, what) {
     </div>`;
 }
 
-// Zone 5: the set just done (between sets) or last session's numbers (lifting).
+// Zone 5, between sets: the set just done (any exercise), editable; else last session.
 function previousSetHtml() {
   if (live.prevIdx == null) return lastSessionHtml(live.slots[live.idx]);
-  const p = live.slots[live.prevIdx];
+  return doneSetHtml(live.prevIdx);
+}
+
+// Zone 5, lifting: this exercise's latest set today (a warm-up looks at warm-ups, a
+// working set at working sets); on its first set, last session's numbers.
+function liftingContextHtml(s) {
+  let best = -1;
+  live.slots.forEach((x, j) => {
+    if (x.pe === s.pe && x.warmup === s.warmup && isDone(x) && (best < 0 || x.completedAt > live.slots[best].completedAt)) best = j;
+  });
+  return best < 0 ? lastSessionHtml(s) : doneSetHtml(best);
+}
+
+function doneSetHtml(i) {
+  const p = live.slots[i];
   const time = p.startedAt ? ` · ${fmtClock(p.completedAt - p.startedAt)}` : '';
   const what = `${p.weight != null ? `${fmtWeight(p.weight)} × ` : ''}${amountText(p)}`;
   const name = p.pe.exercise.name;
   return `<div class="context">
       <div class="grow-x"><p class="label">Previous set</p>
         <p class="context-line"><span class="num text">${escapeHtml(what)}</span>${time} · ${escapeHtml(name)} ${setShort(p)}</p></div>
-      <button class="icon-btn" data-act="edit" data-i="${live.prevIdx}" aria-label="Edit previous set">
+      <button class="icon-btn" data-act="edit" data-i="${i}" aria-label="Edit previous set">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
       </button>
     </div>`;
@@ -554,7 +568,7 @@ function liftingParts(s) {
   return {
     panel: exercisePanel(s, 'Lifting'),
     readout,
-    context: lastSessionHtml(s),
+    context: liftingContextHtml(s),
     actions: `<button class="btn-primary" data-act="done">Done</button>${squareBtn('cancel', 'Cancel this set', CROSS)}`,
   };
 }

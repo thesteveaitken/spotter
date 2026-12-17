@@ -2,7 +2,7 @@
 // shows what was logged against what was planned. Read-only for now.
 
 let historySessions = []; // sessions as listed, newest first
-let pastFrom = 'history';  // the view one past workout was opened from: 'history' or 'plan'
+let pastFrom = 'history';  // the view one past workout was opened from: 'history', 'plan' or 'workout' (Today)
 
 function resetHistoryState() {
   historySessions = [];
@@ -13,7 +13,8 @@ function resetHistoryState() {
 const SESSION_LIST_COLUMNS = 'id, planned_session_id, performed_on, started_at, ended_at, shoulder_pain, session_rpe, notes, planned:planned_sessions(label), sets(count)';
 
 // A session already loaded by History or Plan.
-const knownSession = id => historySessions.find(x => x.id === id) || overviewSessions.find(x => x.id === id);
+const knownSession = id => historySessions.find(x => x.id === id) || overviewSessions.find(x => x.id === id)
+  || todaySessions.find(x => x.id === id);
 
 const HISTORY_LIMIT = 200; // enough for a long while; paging can come later
 
@@ -121,7 +122,7 @@ async function openPastSession(id, from = 'history') {
 
 const backHtml = () => `<button class="btn-quiet back-btn" data-nav="${pastFrom}">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-    ${pastFrom === 'plan' ? 'Plan' : 'History'}</button>`;
+    ${{ plan: 'Plan', workout: 'Today' }[pastFrom] || 'History'}</button>`;
 
 function renderPast(s, sets, planned) {
   // Planned exercises in plan order, each with its logged sets; then anything logged
