@@ -49,6 +49,7 @@ PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
 # Every table, in an order that restores cleanly (a row's foreign keys point
 # at tables earlier in the list), with its primary key columns.
 TABLES = {
+    "coach_links":       ["role", "user_id"],
     "exercises":         ["id"],
     "blocks":            ["id"],
     "planned_sessions":  ["id"],
