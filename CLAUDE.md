@@ -121,7 +121,7 @@ Plan editor, charts, Garmin integration, progress photos, Google sign-in, social
 - [ ] Claude: `supabase/coach_role.sql`: a `coach` login scoped by RLS to the user in a `coach_links` table (no ids or secrets in the repo). Plans: read/add/change; delete only `planned_exercises`; blocks retired with `is_active = false`. `exercises`: read; add own. `sessions`/`sets`: read only.
 - [ ] Steve: run it; set the coach password in the SQL editor (kept only in Claude Desktop's config); add his `coach_links` row.
 - [x] Claude: Spotter backup and restore scripts (2026-12-20; ported from CalTal's; tested against a fake server).
-- [ ] Steve: put Spotter's own secret key in `scripts/.env` (never in the repo or chat), run `python3 scripts/backup.py`, then `python3 scripts/backup.py --schedule`.
+- [x] Steve: put Spotter's own secret key in `scripts/.env` (never in the repo or chat), run `python3 scripts/backup.py`, then `python3 scripts/backup.py --schedule`. Done 2026-12-20; first backup: 22 exercises, 28 planned exercises, 3 sessions, 51 sets.
 - [ ] Steve: create a Garmin Personal API key (Garmin Connect web → Personal API Key, 1-year expiry; calendar reminder to renew).
 - [ ] Claude: choose and read the code of a Garmin MCP server (personal-API-key based) and a Postgres MCP server that allows writes; write the Claude Desktop config steps. Steve: install.
 - [ ] Test: the coach reads Spotter, writes a plan change, reads Garmin.
