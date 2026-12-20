@@ -262,6 +262,13 @@ grant select, insert, update, delete on
   public.planned_exercises, public.sessions, public.sets
 to authenticated;
 
+-- The secret key (service_role) is used only by scripts/backup.py (read)
+-- and scripts/restore_backup.py (add or reset rows; it never deletes).
+grant select, insert, update on
+  public.exercises, public.blocks, public.planned_sessions,
+  public.planned_exercises, public.sessions, public.sets
+to service_role;
+
 
 -- =====================================================================
 -- Seed: standard exercise library (user_id = NULL).

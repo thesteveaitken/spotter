@@ -20,7 +20,8 @@ Sibling app: **CalTal** (calorie/macro tracker, Supabase backend, Google sign-in
 
 ## Run and files
 - **Local:** from the project folder, `python3 -m http.server 8001`, open http://localhost:8001 (8001 so it can run beside CalTal on 8000). Hard-refresh after edits.
-- Project ref `tfmxdbxgqxahsgxckqpl`; URL and publishable key are in `js/core.js`.
+- Project ref `tfmxdbxgqxahsgxckqpl`; URL and publishable key are in `js/core.js`. The secret key (`sb_secret_...`) goes only in `scripts/.env` (gitignored), never in the app, the repo or chat.
+- **Backups:** the free Supabase plan has none downloadable, so `scripts/backup.py` (ported from CalTal's; standard library only) saves every table, plus the sign-in accounts' id and email, to one dated JSON file (`spotter-backup-YYYY-MM-DD-HHMMSS.json`, mode 0600) in `Spotter_Backups` next to the repo folder (or `SPOTTER_BACKUP_DIR` / `--dir`), keeping the newest 12 and warning if a table shrank. Weekly via launchd (`--schedule` / `--unschedule`, job `app.spotter.backup`; Sundays 10:15, after CalTal's 10:00, or on next wake; `backup.log` in the backup folder, notification on failure); run it by hand before risky database changes. `scripts/restore_backup.py [FILE]` puts rows back: dry run unless `--apply`, only adds missing rows unless `--overwrite`, never deletes, `--table` / `--user` to narrow it. **A new table must be added to `TABLES` in `scripts/backup.py`** (in foreign-key order, with its primary key) **and to the `service_role` grant in `schema.sql`** (auto-grant is off, so the secret key can't read a table without it), or it is not backed up. Backups hold everyone's data: never put them in the repo or chat.
 - `icons/` (favicon, SVG, 192/512 PNGs, apple-touch icon) and `manifest.webmanifest` (add to home screen, standalone). The logo mark is also inlined in `index.html` (header and sign-in) without its background square; if the logo changes, update both.
 - `index.html` (markup), `styles.css` (instrument-panel tokens), then scripts in this order:
   - `js/core.js`: client, helpers (`$`, `show`, `must`, `withBusy`, `newId`, `ymd`, `isoDow`, `dayStart`, `addDays`, `weekOf` (Monday of the ISO week), `fmtDate`), toast.
@@ -35,7 +36,7 @@ Sibling app: **CalTal** (calorie/macro tracker, Supabase backend, Google sign-in
 - The duration estimate (4 s/rep, 20 s setup per set, rests, 60 s changeover) is rough; recalibrate from real session times once there are some.
 
 ## Supabase setup status
-- [ ] Spotter project created (Data API on; auto-grant new tables OFF; auto-RLS ON)
+- [x] Spotter project created (Data API on; auto-grant new tables OFF; auto-RLS ON)
 - [x] `supabase/schema.sql` run in the SQL editor (safe to re-run). Done 2026-12-13, after dropping tables left by an earlier draft schema.
 - [x] Steve's user created (Authentication → Users → Add user, Auto Confirm)
 - [x] "Allow new users to sign up" turned OFF (Authentication → Sign In / Providers, top section; do NOT disable the Email provider itself)
@@ -113,13 +114,14 @@ Plan editor, charts, Garmin integration, progress photos, Google sign-in, social
 - [ ] Claude: fix whatever the first real workout turns up.
 - [x] Claude: **plan overview (calendar)** (2026-12-15): `js/overview.js`, "Plan" in the menu. Decided with Steve: Missed only once the week is over; weeks in order, scrolled to this week; every row tappable (future ones show targets "if done next"). Tested in headless Chrome with a fake client.
 - [x] Claude: warm-up sets (2026-12-15): coach-defined in `planned_exercises.warmups`, shown on Today, logged with `is_warmup = true`, skippable. Tested with a fake client.
-- [ ] Steve: run `supabase/schema.sql` again (adds `planned_exercises.warmups`), replace `schema.sql` in the coach Project's knowledge, and ask the coach for warm-ups as SQL.
+- [x] Steve: run `supabase/schema.sql` again (adds `planned_exercises.warmups`), replace `schema.sql` in the coach Project's knowledge, and ask the coach for warm-ups as SQL.
 - [ ] Claude: once a few real sessions exist, recalibrate the duration estimate (`SEC_PER_REP`, `SET_SETUP`, `CHANGEOVER` in `js/workout.js`; Data so far: Full Body A on 2026-12-16 took ~34 min against an estimate of ~36 (with the shoulder warm-up and lift warm-ups in the plan), so the constants look about right; check against a few more, especially Sunday's longer session. The coach's plan note says ~45 min.)
 
 **Phase 2: the coach connects directly** (assumes the coach runs in Claude Desktop on Steve's Mac; local connectors don't work from phone or web)
 - [ ] Claude: `supabase/coach_role.sql`: a `coach` login scoped by RLS to the user in a `coach_links` table (no ids or secrets in the repo). Plans: read/add/change; delete only `planned_exercises`; blocks retired with `is_active = false`. `exercises`: read; add own. `sessions`/`sets`: read only.
 - [ ] Steve: run it; set the coach password in the SQL editor (kept only in Claude Desktop's config); add his `coach_links` row.
-- [ ] Claude: Spotter backup script (like CalTal's `scripts/backup.py`, weekly via launchd). Steve: put the Spotter secret key in `scripts/.env` (never in the repo or chat).
+- [x] Claude: Spotter backup and restore scripts (2026-12-20; ported from CalTal's; tested against a fake server).
+- [ ] Steve: put Spotter's own secret key in `scripts/.env` (never in the repo or chat), run `python3 scripts/backup.py`, then `python3 scripts/backup.py --schedule`.
 - [ ] Steve: create a Garmin Personal API key (Garmin Connect web → Personal API Key, 1-year expiry; calendar reminder to renew).
 - [ ] Claude: choose and read the code of a Garmin MCP server (personal-API-key based) and a Postgres MCP server that allows writes; write the Claude Desktop config steps. Steve: install.
 - [ ] Test: the coach reads Spotter, writes a plan change, reads Garmin.
@@ -130,7 +132,7 @@ Plan editor, charts, Garmin integration, progress photos, Google sign-in, social
 
 ## Later (noted, not decided)
 - **Edit past sets from History:** fix a weight or rep count after the workout is finished (and maybe add a forgotten set or remove one). Today, sets can only be edited during the workout. Note that a change affects the next session's targets.
-- **Coach export / backups:** a script like CalTal's `scripts/backup.py` that saves every table (free Supabase plan has no downloadable backups) and can export recent sessions and sets for the coach chat.
+- **Coach export:** export recent sessions and sets for the coach chat (backups are done; this is only needed if the coach can't read the database directly).
 
 ## Training context
 Kept in `CLAUDE.local.md` (gitignored: the repo is public). Use it for sensible defaults and copy, not app logic.
