@@ -1,0 +1,83 @@
+// The coach connector: one online MCP server (a Supabase Edge Function in
+// Spotter's project) that the coach Project on claude.ai uses to read Garmin,
+// CalTal and Spotter, and to write Spotter's plan. Each data source is a module
+// that registers its own tools; add a source by adding a module and its secrets.
+//
+// Access: every request must carry the connector's secret,
+//   Authorization: Bearer <COACH_MCP_TOKEN>
+// (set as a request header in the claude.ai connector). What the coach may do
+// once in is decided by each source: the Postgres "coach" logins' row-level
+// security (supabase/coach_role.sql here and in CalTal) and Garmin's read-only API.
+//
+// Secrets (supabase secrets set ...): COACH_MCP_TOKEN, SPOTTER_COACH_PASSWORD,
+// CALTAL_COACH_PASSWORD, CALTAL_PG_HOST, GARMIN_PERSONAL_API_KEY.
+// Deploy with JWT verification off (the function checks its own secret):
+//   supabase functions deploy coach --no-verify-jwt
+
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { registerPostgres } from "./postgres.ts";
+import { registerGarmin } from "./garmin.ts";
+
+const env = (k: string) => Deno.env.get(k) ?? "";
+
+const SPOTTER_CONVENTIONS = `Spotter conventions:
+- Units: weights in pounds (weight_lbs is per dumbbell for dumbbell work; null = bodyweight); times in seconds.
+- exercises.measure 'time': planned rep_min/rep_max are seconds and sets log duration_seconds; 'reps': sets log reps.
+- planned_sessions.day_of_week is ISO (1 = Mon ... 7 = Sun); null = floating/optional.
+- sessions.performed_on is the athlete's local date. shoulder_pain (0-10) and session_rpe (1-10) null = workout not finished.
+- sets.is_warmup = true rows are warm-ups (excluded from progression). planned_exercises.warmups = [{pct, reps, rest}], pct of the day's working weight.
+- Standard exercises have user_id null (read only); you may add exercises with the athlete's user_id.
+- Inserts must set user_id explicitly: (select user_id from public.coach_links) when one athlete is linked.
+- One active block per user: set the old block's is_active = false before adding a new active one. Blocks and planned sessions can't be deleted; planned exercises can be deleted only if no sets were logged against them.
+- sessions and sets are read only. Preview plan changes with dry_run: true before committing.`;
+
+const CALTAL_CONVENTIONS = `CalTal conventions (read only):
+- log_entries: one row per food logged; calories, protein, carbs, fat (g), alcohol (standard drinks), fluid_ml and creatine_g are totals for the entry (serving x quantity). date is the athlete's local date; eaten_at is when it was eaten (null for older imported entries).
+- daily_totals: per-day sums of log_entries (calories, protein, carbs, fat, alcohol, fluid_ml, creatine_g, entries).
+- goals: one row per user; calories is a ceiling; null = no goal. weight_kg is a goal weight.
+- daily_metrics: one weigh-in per day, weight_kg (always kg; 1 kg = 2.2046 lb), source manual/import/shortcut.`;
+
+function buildServer() {
+  const server = new McpServer({ name: "coach", version: "1.0.0" });
+  registerPostgres(server, {
+    name: "spotter",
+    label: "Spotter (training plan and workout log)",
+    host: env("SPOTTER_PG_HOST") || "aws-0-ca-central-1.pooler.supabase.com",
+    user: "coach.tfmxdbxgqxahsgxckqpl",
+    password: env("SPOTTER_COACH_PASSWORD"),
+    writable: true,
+    conventions: SPOTTER_CONVENTIONS,
+  });
+  registerPostgres(server, {
+    name: "caltal",
+    label: "CalTal (food log, daily nutrition totals, goals, weight)",
+    host: env("CALTAL_PG_HOST"),
+    user: "coach.virurqttoukgzrpdsizs",
+    password: env("CALTAL_COACH_PASSWORD"),
+    writable: false,
+    conventions: CALTAL_CONVENTIONS,
+  });
+  registerGarmin(server);
+  return server;
+}
+
+const handler = createMcpHandler(buildServer);
+
+// Compare the presented secret with ours in constant time (by hashing both).
+async function authorized(req: Request): Promise<boolean> {
+  const expected = env("COACH_MCP_TOKEN");
+  const header = req.headers.get("authorization") ?? "";
+  const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (expected.length < 32 || !presented) return false;
+  const digest = async (s: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
+  const [a, b] = await Promise.all([digest(expected), digest(presented)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+Deno.serve(async (req) => {
+  if (env("COACH_MCP_TOKEN").length < 32) return new Response("Coach connector isn't configured.", { status: 503 });
+  if (!(await authorized(req))) return new Response("Unauthorized", { status: 401 });
+  return handler.fetch(req);
+});
