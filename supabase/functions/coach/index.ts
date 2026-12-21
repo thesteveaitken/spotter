@@ -18,7 +18,8 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { registerPostgres } from "./postgres.ts";
 import { registerGarmin } from "./garmin.ts";
 
-const env = (k: string) => Deno.env.get(k) ?? "";
+// Trimmed: a secret pasted with a trailing newline (e.g. from `... | pbcopy`) must still match.
+const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 
 const SPOTTER_CONVENTIONS = `Spotter conventions:
 - Units: weights in pounds (weight_lbs is per dumbbell for dumbbell work; null = bodyweight); times in seconds.
