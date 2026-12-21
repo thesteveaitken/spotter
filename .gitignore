@@ -4,6 +4,5 @@ scripts/.env
 .DS_Store
 # Personal notes for Claude (training and health context). Never commit.
 CLAUDE.local.md
-# Coach connector dependencies and certificate (installed and downloaded per machine)
-coach/node_modules/
-coach/*.crt
+# Supabase CLI state (linked project, versions)
+supabase/.temp/
