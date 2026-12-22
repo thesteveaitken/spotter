@@ -142,8 +142,11 @@ export function registerGarmin(server: McpServer) {
     "garmin_recovery",
     {
       title: "Garmin: daily recovery",
-      description: "Daily summaries (steps, resting heart rate, stress, calories), sleep, HRV and Body Battery for a date range " +
-        "(at most 31 days). Use it to judge readiness and recovery around workouts.",
+      description: "Daily summaries (steps, resting heart rate, stress, calories, intensity minutes) and sleep (duration; deep, light, " +
+        "REM and awake time; bed and wake times) for a date range (at most 31 days). Use it to judge recovery around workouts: " +
+        "sleep and the resting heart rate trend are the main signals. The athlete's current watch doesn't measure sleep score, " +
+        "HRV status, Body Battery or Training Readiness, so hrv and body_battery come back empty or without values; " +
+        "they are still requested in case a future watch provides them.",
       inputSchema: z.object({ start_date: day, end_date: day }),
       annotations: readOnly,
     },
