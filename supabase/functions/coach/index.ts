@@ -32,7 +32,8 @@ const SPOTTER_CONVENTIONS = `Spotter conventions:
 - Standard exercises have user_id null (read only); you may add exercises with the athlete's user_id.
 - Inserts must set user_id explicitly: (select user_id from public.coach_links) when one athlete is linked.
 - One active block per user: set the old block's is_active = false before adding a new active one. Blocks and planned sessions can't be deleted; planned exercises can be deleted only if no sets were logged against them.
-- sessions and sets are read only. Preview plan changes with dry_run: true before committing.`;
+- sessions and sets are read only. Preview plan changes with dry_run: true before committing.
+- Strength workouts are usually also recorded on the Garmin watch (garmin_activities, activity_type strength_training): one workout, matched by start time (sessions.started_at); never count it twice. Sets, loads and reps from Spotter; heart rate and calories from Garmin. A Garmin strength session with no Spotter match was done outside the app (e.g. a mobility or hip routine); a Spotter session with no Garmin match just wasn't recorded on the watch.`;
 
 const CALTAL_CONVENTIONS = `CalTal conventions (read only):
 - log_entries: one row per food logged; calories, protein, carbs, fat (g), alcohol (standard drinks), fluid_ml and creatine_g are totals for the entry (serving x quantity). date is the athlete's local date; eaten_at is when it was eaten (null for older imported entries).
