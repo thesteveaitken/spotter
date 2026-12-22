@@ -39,7 +39,8 @@ const CALTAL_CONVENTIONS = `CalTal conventions (read only):
 - log_entries: one row per food logged; calories, protein, carbs, fat (g), alcohol (standard drinks), fluid_ml and creatine_g are totals for the entry (serving x quantity). date is the athlete's local date; eaten_at is when it was eaten (null for older imported entries).
 - daily_totals: per-day sums of log_entries (calories, protein, carbs, fat, alcohol, fluid_ml, creatine_g, entries).
 - goals: one row per user; calories is a ceiling; null = no goal. weight_kg is a goal weight.
-- daily_metrics: one weigh-in per day, weight_kg (always kg; 1 kg = 2.2046 lb), source manual/import/shortcut.`;
+- daily_metrics: one row per day with a weigh-in, a waist measurement or both (either may be null). weight_kg (always kg; 1 kg = 2.2046 lb); source manual/import/shortcut says where the weight came from.
+- waist_cm: waist at the navel, in cm (1 in = 2.54 cm), measured about once a week in the morning with the weigh-in. It's the main measure of the first goal (a flatter stomach): on a slow cut, weight can stall while the waist shrinks. Expect about 0.5-1 cm a month; judge the trend over 3-4 weeks, not week to week (readings vary by about 0.5 cm).`;
 
 function buildServer() {
   const server = new McpServer({ name: "coach", version: "1.0.0" });
