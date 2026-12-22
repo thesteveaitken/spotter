@@ -10,11 +10,10 @@
 
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
+import { day, fail, readOnly, reply } from "./reply.ts";
 
 const BASE = (Deno.env.get("GARMIN_PERSONAL_API_BASE_URL") || "https://personal.connectapi.garmin.com").replace(/\/$/, "");
 const TOKEN_PATH = "/personalapitoken-service/personal-api/personal-api-key/token";
-const MAX_CHARS = 60_000;
-const MAX_ARRAY = 60;
 const TIMEOUT_MS = 30_000;
 const KEY_PAGE = "https://connect.garmin.com/app/settings/personalApiToken";
 
@@ -78,36 +77,7 @@ async function garminGet(path: string, params: Record<string, string | number | 
   throw new Error("Garmin kept refusing the token.");
 }
 
-// --- compacting -----------------------------------------------------------------
-function compact(value: unknown, full = false): unknown {
-  if (Array.isArray(value)) {
-    const items = value.map((v) => compact(v, full)).filter((v) => v !== undefined);
-    if (!full && items.length > MAX_ARRAY) {
-      return { omitted: `${items.length} items (a time series); ask with full: true to include them`, first: items[0], last: items[items.length - 1] };
-    }
-    return items.length ? items : undefined;
-  }
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
-      const c = compact(v, full);
-      if (c !== undefined) out[k] = c;
-    }
-    return Object.keys(out).length ? out : undefined;
-  }
-  return value === null || value === "" ? undefined : value;
-}
-
-function reply(data: unknown, full = false) {
-  let s = JSON.stringify(compact(data, full) ?? null);
-  if (s.length > MAX_CHARS) s = s.slice(0, MAX_CHARS) + `\n[cut at ${MAX_CHARS} characters of ${s.length}: narrow the date range or the request]`;
-  return { content: [{ type: "text" as const, text: s }] };
-}
-const fail = (e: unknown) => ({ content: [{ type: "text" as const, text: String((e as Error)?.message ?? e) }], isError: true });
-
-const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
 const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
-const readOnly = { readOnlyHint: true, openWorldHint: true };
 
 export function registerGarmin(server: McpServer) {
   server.registerTool(

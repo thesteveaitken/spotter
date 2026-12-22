@@ -1,22 +1,24 @@
 // The coach connector: one online MCP server (a Supabase Edge Function in
 // Spotter's project) that the coach Project on claude.ai uses to read Garmin,
-// CalTal and Spotter, and to write Spotter's plan. Each data source is a module
+// CalTal, Spotter and intervals.icu, and to write Spotter's plan. Each data source is a module
 // that registers its own tools; add a source by adding a module and its secrets.
 //
 // Access: every request must carry the connector's secret,
 //   Authorization: Bearer <COACH_MCP_TOKEN>
 // (set as a request header in the claude.ai connector). What the coach may do
 // once in is decided by each source: the Postgres "coach" logins' row-level
-// security (supabase/coach_role.sql here and in CalTal) and Garmin's read-only API.
+// security (supabase/coach_role.sql here and in CalTal), Garmin's read-only API,
+// and the intervals.icu module (GET only: its key can't be scoped).
 //
 // Secrets (supabase secrets set ...): COACH_MCP_TOKEN, SPOTTER_COACH_PASSWORD,
-// CALTAL_COACH_PASSWORD, CALTAL_PG_HOST, GARMIN_PERSONAL_API_KEY.
+// CALTAL_COACH_PASSWORD, CALTAL_PG_HOST, GARMIN_PERSONAL_API_KEY, INTERVALS_API_KEY.
 // Deploy with JWT verification off (the function checks its own secret):
 //   supabase functions deploy coach --no-verify-jwt
 
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { registerPostgres } from "./postgres.ts";
 import { registerGarmin } from "./garmin.ts";
+import { registerIntervals } from "./intervals.ts";
 
 // Trimmed: a secret pasted with a trailing newline (e.g. from `... | pbcopy`) must still match.
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
@@ -59,6 +61,7 @@ function buildServer() {
     conventions: CALTAL_CONVENTIONS,
   });
   registerGarmin(server);
+  registerIntervals(server);
   return server;
 }
 
