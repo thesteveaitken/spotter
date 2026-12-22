@@ -79,6 +79,22 @@ async function garminGet(path: string, params: Record<string, string | number | 
 
 const days = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
 
+// Garmin's activity list filters by top-level type only (cycling, fitness_equipment, ...);
+// a sub-type such as indoor_cycling or strength_training gets a 400. Map each type key to
+// its parent (null = top level), from Garmin's own list, cached while the function is warm.
+let typeParents: Map<string, string | null> | null = null;
+async function parentOf(type: string): Promise<string | null> {
+  if (!typeParents) {
+    const list = await garminGet("/activity-service/activity/activityTypes/simple") as { key: string; parent?: string }[];
+    typeParents = new Map(list.map((t) => [t.key, t.parent ?? null]));
+  }
+  if (!typeParents.has(type)) {
+    const top = [...typeParents].filter(([, p]) => p === null).map(([k]) => k).join(", ");
+    throw new Error(`Unknown Garmin activity type "${type}". Top-level types: ${top}. Sub-types are listed at /activity-service/activity/activityTypes/simple (garmin_get).`);
+  }
+  return typeParents.get(type)!;
+}
+
 export function registerGarmin(server: McpServer) {
   server.registerTool(
     "garmin_activities",
@@ -88,15 +104,24 @@ export function registerGarmin(server: McpServer) {
         "(duration in seconds, distance in metres, heart rate, power, calories, training effect, as Garmin provides them).",
       inputSchema: z.object({
         start_date: day, end_date: day,
-        activity_type: z.string().optional().describe("Garmin type key, e.g. cycling, running, strength_training"),
+        activity_type: z.string().regex(/^[a-z_0-9]+$/i).optional()
+          .describe("Garmin type key: a top-level type (cycling, fitness_equipment, running) or a sub-type (indoor_cycling, strength_training; searched within the newest 100 of its parent type)"),
         limit: z.number().int().min(1).max(100).optional().describe("default 30"),
       }),
       annotations: readOnly,
     },
     async ({ start_date, end_date, activity_type, limit = 30 }) => {
       try {
-        return reply(await garminGet("/activitylist-service/activities/search/activities",
-          { start: 0, limit, startDate: start_date, endDate: end_date, activityType: activity_type }));
+        const range = { start: 0, startDate: start_date, endDate: end_date };
+        const path = "/activitylist-service/activities/search/activities";
+        if (!activity_type) return reply(await garminGet(path, { ...range, limit }));
+        const parent = await parentOf(activity_type);
+        if (parent === null) return reply(await garminGet(path, { ...range, limit, activityType: activity_type }));
+        // A sub-type: ask for its parent, keep only the sub-type.
+        const rows = await garminGet(path, { ...range, limit: 100, activityType: parent });
+        const matching = (Array.isArray(rows) ? rows : [])
+          .filter((a) => (a as { activityType?: { typeKey?: string } }).activityType?.typeKey === activity_type);
+        return reply(matching.slice(0, limit));
       } catch (e) { return fail(e); }
     });
 
