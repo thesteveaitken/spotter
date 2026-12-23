@@ -5,6 +5,7 @@
 
 const DUMBBELLS = [2.5, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]; // the sizes Steve owns, lightest first
 const DUMBBELL_MAX = DUMBBELLS[DUMBBELLS.length - 1];           // heaviest, per dumbbell
+const BARBELL_STEP = 5;       // smallest barbell change: 2.5 lb plate on each side
 const TIME_STEP = 5;          // seconds added per set for timed exercises
 const SHOULDER_PATTERNS = ['push_horizontal', 'push_vertical', 'shoulders'];
 const SHOULDER_PAIN_LIMIT = 3; // above this, no load increases for shoulder patterns
@@ -54,10 +55,16 @@ function dumbbellAtMost(w) {
   return w > 0 ? DUMBBELLS.findLast(d => d <= w) ?? DUMBBELLS[0] : 0;
 }
 
+// How much weight one step is, for anything but dumbbells: BARBELL_STEP for every barbell
+// lift, load_increment for other equipment.
+function loadStep(ex) {
+  return ex.equipment === 'barbell' ? BARBELL_STEP : Number(ex.load_increment) || 5;
+}
+
 // The weight one step up (dir 1) or down (dir -1) from w. Dumbbells step to the next owned
-// size (below the lightest is 0; the heaviest is the top); anything else by load_increment.
+// size (below the lightest is 0; the heaviest is the top); anything else by loadStep().
 function stepWeight(ex, w, dir) {
-  if (ex.equipment !== 'dumbbell') return Math.max(0, w + dir * (Number(ex.load_increment) || 5));
+  if (ex.equipment !== 'dumbbell') return Math.max(0, w + dir * loadStep(ex));
   return dir > 0 ? DUMBBELLS.find(d => d > w) ?? DUMBBELL_MAX : DUMBBELLS.findLast(d => d < w) ?? 0;
 }
 
@@ -109,11 +116,11 @@ function targetsFor(pe) {
 
 // The coach's warm-up sets for a planned exercise, from planned_exercises.warmups,
 // worked out against today's targets `t`: [{ weight, amount, rest }]. The weight is
-// pct of the target weight, rounded down to an owned dumbbell, or to the load increment
-// for other equipment (never below the smallest); null for bodyweight. Malformed entries are left out.
+// pct of the target weight, rounded down to an owned dumbbell, or to a multiple of
+// loadStep() for other equipment (never below the smallest); null for bodyweight. Malformed entries are left out.
 function warmupSets(pe, t) {
   const list = Array.isArray(pe.warmups) ? pe.warmups : [];
-  const inc = Number(pe.exercise.load_increment) || 5;
+  const inc = loadStep(pe.exercise);
   const roundDown = raw => (pe.exercise.equipment === 'dumbbell'
     ? dumbbellAtMost(raw) || DUMBBELLS[0]
     : Math.max(inc, Math.floor(raw / inc + 1e-9) * inc));
