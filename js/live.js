@@ -279,11 +279,12 @@ function retryFailed() {
 }
 window.addEventListener('online', retryFailed);
 
-// Steppers. Weight steps by the exercise's load_increment and applies to the later
-// working sets of that exercise too (a weight change usually holds); a warm-up's weight,
-// and reps or time, are per set.
+// Steppers. Weight steps to the next owned dumbbell, or by load_increment for other
+// equipment (stepWeight() in progression.js), and applies to the later working sets of that
+// exercise too (a weight change usually holds); a warm-up's weight, and reps or time, are per
+// set. A typed weight is kept as typed: it records what was actually lifted.
 function adjust(target, field, dir) {
-  if (field === 'w') setValue(target, 'w', (target.weight || 0) + dir * (Number(target.pe.exercise.load_increment) || 5));
+  if (field === 'w') setValue(target, 'w', stepWeight(target.pe.exercise, target.weight || 0, dir));
   else setValue(target, 'a', (target.amount || 0) + dir * (target.timed ? TIME_STEP : 1));
 }
 

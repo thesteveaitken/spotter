@@ -3,7 +3,8 @@
 // that exercise and works out the next targets: a load and an amount per set (reps,
 // or seconds for timed exercises). Targets are defaults; the person can change them.
 
-const DUMBBELL_MAX = 50;      // Steve's heaviest dumbbell, per dumbbell
+const DUMBBELLS = [2.5, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]; // the sizes Steve owns, lightest first
+const DUMBBELL_MAX = DUMBBELLS[DUMBBELLS.length - 1];           // heaviest, per dumbbell
 const TIME_STEP = 5;          // seconds added per set for timed exercises
 const SHOULDER_PATTERNS = ['push_horizontal', 'push_vertical', 'shoulders'];
 const SHOULDER_PAIN_LIMIT = 3; // above this, no load increases for shoulder patterns
@@ -47,6 +48,19 @@ function setHistory(sets, shoulderPain) {
   lastShoulderPain = shoulderPain;
 }
 
+// The heaviest owned dumbbell that is no heavier than w (the lightest one if w is below
+// them all). 0 stays 0: no dumbbell.
+function dumbbellAtMost(w) {
+  return w > 0 ? DUMBBELLS.findLast(d => d <= w) ?? DUMBBELLS[0] : 0;
+}
+
+// The weight one step up (dir 1) or down (dir -1) from w. Dumbbells step to the next owned
+// size (below the lightest is 0; the heaviest is the top); anything else by load_increment.
+function stepWeight(ex, w, dir) {
+  if (ex.equipment !== 'dumbbell') return Math.max(0, w + dir * (Number(ex.load_increment) || 5));
+  return dir > 0 ? DUMBBELLS.find(d => d > w) ?? DUMBBELL_MAX : DUMBBELLS.findLast(d => d < w) ?? 0;
+}
+
 // Targets for one planned exercise: { load, amounts: [per set], notes: [], last: [sets] }.
 function targetsFor(pe) {
   const ex = pe.exercise;
@@ -82,28 +96,31 @@ function targetsFor(pe) {
       t.notes.push('At max weight: add reps or slow the lowering');
     } else {
       // Rule 2: every set reached the top: add weight, back to the bottom of the range.
-      t.load += inc;
+      t.load = stepWeight(ex, t.load, 1);
       t.amounts = fill(pe.rep_min);
     }
   }
   // Mobility is a routine to complete, not something to build up: always the full time.
   if (timed && ex.pattern === 'mobility') t.amounts = fill(pe.rep_max);
-  if (ex.equipment === 'dumbbell' && t.load != null && t.load > DUMBBELL_MAX) t.load = DUMBBELL_MAX;
+  // Only owned sizes, rounding down (a planned or logged 17.5 becomes 15); this also caps at the heaviest.
+  if (ex.equipment === 'dumbbell' && t.load != null) t.load = dumbbellAtMost(t.load);
   return t;
 }
 
 // The coach's warm-up sets for a planned exercise, from planned_exercises.warmups,
 // worked out against today's targets `t`: [{ weight, amount, rest }]. The weight is
-// pct of the target weight, rounded down to the load increment (never below one
-// increment); null for bodyweight. Malformed entries are left out.
+// pct of the target weight, rounded down to an owned dumbbell, or to the load increment
+// for other equipment (never below the smallest); null for bodyweight. Malformed entries are left out.
 function warmupSets(pe, t) {
   const list = Array.isArray(pe.warmups) ? pe.warmups : [];
   const inc = Number(pe.exercise.load_increment) || 5;
+  const roundDown = raw => (pe.exercise.equipment === 'dumbbell'
+    ? dumbbellAtMost(raw) || DUMBBELLS[0]
+    : Math.max(inc, Math.floor(raw / inc + 1e-9) * inc));
   return list.filter(w => Number(w?.reps) > 0).map(w => {
     let weight = null;
     if (t.load != null) {
-      const raw = t.load * (Number(w.pct) || 0) / 100;
-      weight = Math.min(t.load, Math.max(inc, Math.floor(raw / inc + 1e-9) * inc));
+      weight = Math.min(t.load, roundDown(t.load * (Number(w.pct) || 0) / 100));
     }
     return { weight, amount: Math.round(Number(w.reps)), rest: Math.max(0, Math.round(Number(w.rest) || 0)) };
   });
