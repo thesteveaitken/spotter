@@ -1,22 +1,27 @@
-// workout.js: the workout view: one planned session with each exercise's targets.
-// Opens on today's planned session (or a rest-day panel); any session of the block
-// can be picked and started today ("shifting happens by doing").
+// workout.js: the workout view: a week strip (Mon–Sun) with one day selected, and that
+// day's workouts: what was done, what's planned (with each exercise's targets), planned
+// rides, or a rest day. Opens on today. Any planned session can be started today
+// ("shifting happens by doing": it then counts as done on the day it was done).
 
-let selectedSessionId = null; // planned session shown; null = today's rest-day panel
-let todaySessions = [];       // today's performed sessions: an open one is resumed, finished ones show "done today"
-let resumeDismissed = null;   // id of an open session the person left with "Back to plan" (don't auto-resume it again)
+let selectedDate = todayStr(); // the day shown (local YYYY-MM-DD); the strip shows its week
+let selectedSessionId = null;  // planned session picked to show in detail; null = the day's own
+let shownSessionId = null;     // planned session shown in detail now (what Start starts), or null
+let weekSessions = [];         // performed sessions in the shown week, oldest first
+let todaySessions = [];        // today's performed sessions: an open one is resumed, finished ones show "done today"
+let resumeDismissed = null;    // id of an open session the person left with "Back to plan" (don't auto-resume it again)
+let weekLoad = 0;              // bumped per week fetch, so a slow older fetch can't overwrite a newer one
 
 function resetWorkoutState() {
+  selectedDate = todayStr();
   selectedSessionId = null;
+  shownSessionId = null;
+  weekSessions = [];
   todaySessions = [];
   resumeDismissed = null;
 }
 
 // Today's unfinished workout (no shoulder pain recorded yet) for a session of the active plan.
 const openSessionToday = () => todaySessions.find(s => s.shoulder_pain == null && plannedBySession.has(s.planned_session_id)) || null;
-// A planned session worked on today (finished or still open): it counts as today's,
-// whatever day it was planned for ("shifting happens by doing").
-const doneOrOpenToday = id => todaySessions.some(s => s.planned_session_id === id);
 
 // The latest finished workout today for a planned session (todaySessions is newest first), or null.
 const doneToday = plannedSessionId => todaySessions.find(s => s.shoulder_pain != null && s.planned_session_id === plannedSessionId) || null;
@@ -25,6 +30,27 @@ const SEC_PER_REP = 4;    // estimate: time per rep
 const SET_SETUP = 20;     // estimate: getting into position, per set
 const CHANGEOVER = 60;    // estimate: moving to the next exercise or superset
 
+const sessionsBetween = (from, to) => must(sb.from('sessions')
+  .select(SESSION_LIST_COLUMNS)
+  .gte('performed_on', from).lte('performed_on', to)
+  .order('performed_on').order('started_at'));
+
+// The performed sessions of the selected date's week.
+async function loadWeek() {
+  const n = ++weekLoad;
+  const monday = weekOf(selectedDate);
+  const rows = await sessionsBetween(monday, addDays(monday, 6));
+  if (n === weekLoad) weekSessions = rows;
+}
+
+// Today, from the logo or the menu.
+function openToday() {
+  selectedDate = todayStr();
+  selectedSessionId = null;
+  showView('workout');
+  loadWorkoutView();
+}
+
 async function loadWorkoutView() {
   const body = $('workoutBody');
   body.innerHTML = '<p class="dim pad">Loading…</p>';
@@ -32,9 +58,9 @@ async function loadWorkoutView() {
   let open = null;
   try {
     await loadPlan();
-    todaySessions = await must(sb.from('sessions')
-      .select(SESSION_LIST_COLUMNS)
-      .eq('performed_on', todayStr()).order('started_at', { ascending: false }));
+    const today = todayStr();
+    const [todays] = await Promise.all([sessionsBetween(today, today), loadWeek()]);
+    todaySessions = todays.reverse(); // newest first
     open = openSessionToday();
     // The open workout's own sets must not count as "last time" for its targets.
     await loadHistory(planExerciseIds(), open?.id);
@@ -51,13 +77,33 @@ async function loadWorkoutView() {
       showToast('Could not reopen the workout in progress.');
     }
   }
-  if (open) selectedSessionId = open.planned_session_id;
-  if (!plannedSessions.some(s => s.id === selectedSessionId)) {
-    selectedSessionId = sessionForDow(isoDow(new Date()))?.id
-      ?? todaySessions.find(x => plannedSessions.some(p => p.id === x.planned_session_id))?.planned_session_id
-      ?? null;
-  }
   renderWorkout();
+}
+
+// Show another day. Another week's workouts are fetched first.
+async function selectDate(date, sessionId = null) {
+  const sameWeek = weekOf(date) === weekOf(selectedDate);
+  selectedDate = date;
+  selectedSessionId = sessionId;
+  if (!sameWeek) {
+    weekSessions = [];
+    renderStrip();
+    try {
+      await loadWeek();
+    } catch (e) {
+      console.error(e);
+      showToast('Could not load that week. Try again.');
+      weekSessions = [];
+    }
+  }
+  if (date === selectedDate) renderWorkout(); // unless another day was picked meanwhile
+}
+
+// The previous or next week, on the same weekday (on today, if that week has it).
+function shiftWeek(n) {
+  const date = addDays(selectedDate, 7 * n);
+  const today = todayStr();
+  selectDate(weekOf(date) === weekOf(today) ? today : date);
 }
 
 function selectSession(id) {
@@ -66,31 +112,119 @@ function selectSession(id) {
   window.scrollTo(0, 0);
 }
 
+// ---------- One day ----------
+
+// What a date holds: workouts done that day, and the planned sessions for its weekday,
+// each with a state: ride, done / open (worked on that day), moved (worked on another
+// day that week), missed / skipped (optional) once the day is past, or todo.
+function dayInfo(date) {
+  const today = todayStr();
+  const performed = weekSessions.filter(s => s.performed_on === date);
+  const items = plannedOn(date).map(p => {
+    const mine = weekSessions.filter(s => s.planned_session_id === p.id);
+    const here = mine.filter(s => s.performed_on === date);
+    const elsewhere = mine.filter(s => s.performed_on !== date);
+    let state;
+    if (isRide(p)) state = 'ride';
+    else if (here.length) state = here.some(isFinished) ? 'done' : 'open';
+    else if (elsewhere.length) state = 'moved';
+    else if (date < today) state = p.is_optional ? 'skipped' : 'missed';
+    else state = 'todo';
+    return { p, state, elsewhere };
+  });
+  return { performed, items };
+}
+
+// Planned sessions that can be shown in detail on a date: its own not yet done (or, today,
+// worked on today), then, today, any other planned session worked on today.
+function focusCandidates(date, info) {
+  const today = todayStr();
+  const ids = info.items
+    .filter(it => ['todo', 'missed', 'skipped'].includes(it.state) || (date === today && ['done', 'open'].includes(it.state)))
+    .map(it => it.p.id);
+  if (date === today) {
+    for (const s of info.performed) {
+      if (plannedBySession.has(s.planned_session_id) && !ids.includes(s.planned_session_id)) ids.push(s.planned_session_id);
+    }
+  }
+  return ids;
+}
+
 function renderWorkout() {
-  renderSessionPicker();
+  renderStrip();
   const body = $('workoutBody');
+  show($('startBar'), false);
+  shownSessionId = null;
   if (!activeBlock || !plannedSessions.length) {
-    show($('startBar'), false);
     body.innerHTML = `<section class="panel"><h2 class="panel-title">No active plan</h2>
       <p class="dim">Ask the coach for a block. Once it's loaded, today's workout shows here.</p></section>`;
+    showResumeBar();
     return;
   }
-  const s = plannedSessions.find(x => x.id === selectedSessionId);
-  if (!s) { renderRestDay(); return; }
+  const date = selectedDate;
+  const today = todayStr();
+  const info = dayInfo(date);
+  const candidates = focusCandidates(date, info);
+  const picked = plannedSessions.find(p => p.id === selectedSessionId && !isRide(p));
+  const focus = picked || plannedSessions.find(p => p.id === candidates[0]) || null;
+  shownSessionId = focus?.id ?? null;
 
-  const list = plannedBySession.get(s.id) || [];
-  const targets = new Map(list.map(pe => [pe.id, targetsFor(pe)]));
-  const until = s.day_of_week ? daysUntilDow(s.day_of_week) : null;
-  // Planned for another day but done (or started) today: say when it was planned.
-  const movedHere = until !== 0 && doneOrOpenToday(s.id);
-  const when = movedHere ? '' : until === 0 ? 'today' : until == null ? '' : `next: ${relDays(until)}`;
-  const day = movedHere ? (s.day_of_week ? `Planned ${dayName(s.day_of_week)}` : 'Done today') : dayName(s.day_of_week);
-  const meta = [day, when, s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
-  const done = doneToday(s.id);
+  const parts = [];
+  // Workouts done that day (today's for the shown session go inside its section).
+  for (const s of info.performed) {
+    if (date === today && focus && s.planned_session_id === focus.id) continue;
+    parts.push(performedPanel(s));
+  }
+  if (focus) parts.push(sessionSection(focus, date, info));
+  for (const it of info.items) {
+    if (it.state === 'ride') parts.push(ridePanel(it.p));
+    else if (it.state === 'moved') parts.push(movedRow(it));
+  }
+  const others = candidates.filter(id => id !== focus?.id).map(id => plannedSessions.find(p => p.id === id));
+  if (others.length) {
+    parts.push(`<p class="label pad-x">Also planned</p><ul class="rows">${others.map(p => `<li>
+      <button class="row-btn" data-session="${p.id}">
+        <span class="row-main">${escapeHtml(p.label)}${p.is_optional ? ' <span class="dim">· optional</span>' : ''}</span>
+      </button></li>`).join('')}</ul>`);
+  }
+  if (!parts.length) parts.push(restDay(date));
 
   body.innerHTML = `
+    <div class="day-head">
+      <p class="label">${escapeHtml(fmtDay(date))}${date === today ? ' · Today' : ''}</p>
+      ${date !== today ? `<button class="btn-link" data-date="${today}">Back to today</button>` : ''}
+    </div>
+    ${parts.join('')}`;
+
+  if (focus) {
+    const done = date === today && doneToday(focus.id);
+    $('startBtn').textContent = date === today && info.items.some(it => it.p.id === focus.id) ? 'Start workout' : 'Start it today';
+    show($('startBar'), !done);
+  }
+  showResumeBar();
+}
+
+// One planned session in detail: its exercises with targets, and the Start bar.
+function sessionSection(s, date, info) {
+  const today = todayStr();
+  const list = plannedBySession.get(s.id) || [];
+  const targets = new Map(list.map(pe => [pe.id, targetsFor(pe)]));
+  const it = info.items.find(x => x.p.id === s.id);
+  let status;
+  if (!s.day_of_week) status = 'Any day';
+  else if (!it) status = `Planned ${dayName(s.day_of_week)}`;
+  else status = {
+    todo: date === today ? 'Today' : 'Upcoming · targets if done next',
+    missed: 'Missed',
+    skipped: 'Not done',
+    done: 'Done',
+    open: 'In progress',
+    moved: 'Done another day',
+  }[it.state];
+  const meta = [status, s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
+  const done = date === today && doneToday(s.id);
+  return `
     <section class="session-head">
-      <p class="label">${escapeHtml(blockWeekLabel())}</p>
       <h2 class="session-title">${escapeHtml(s.label)}</h2>
       <p class="session-meta"><span>${escapeHtml(meta)}</span><span class="num">~${estimateMinutes(list, targets)} min</span></p>
       ${s.notes ? `<p class="dim">${escapeHtml(s.notes)}</p>` : ''}
@@ -98,21 +232,84 @@ function renderWorkout() {
     ${done ? donePanel(done) : ''}
     <ol class="ex-list">${list.map(pe => exerciseRow(pe, targets.get(pe.id), list)).join('')}</ol>
     ${done ? '<button class="btn-quiet again-btn" data-start-again>Do it again</button>' : ''}`;
-
-  // Done today: no big Start button (it read as the next thing to do); "Do it again" sits below the list.
-  $('startBtn').textContent = until === 0 ? 'Start workout' : 'Start it today';
-  show($('startBar'), !done);
-  showResumeBar();
 }
 
 // "Done today" summary at the top of a session finished today; opens the logged workout.
 function donePanel(w) {
-  const n = setCount(w);
-  const facts = [durationText(w), `${n} set${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
   return `<button class="row-btn done-panel" data-past="${w.id}" data-from="workout">
       <span class="row-main"><span aria-hidden="true">✓ </span>Done today</span>
-      <span class="row-sub">${facts} · Shoulder <span class="num">${w.shoulder_pain}</span> · Effort <span class="num">${w.session_rpe}</span></span>
+      <span class="row-sub">${workoutFacts(w)}</span>
     </button>`;
+}
+
+// "34 min · 18 sets · Shoulder 1 · Effort 6" (no scores if unfinished).
+function workoutFacts(w) {
+  const n = setCount(w);
+  const facts = [durationText(w), `${n} set${n === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+  return isFinished(w)
+    ? `${facts} · Shoulder <span class="num">${w.shoulder_pain}</span> · Effort <span class="num">${w.session_rpe}</span>`
+    : facts;
+}
+
+// A workout done on the shown day; opens it (an unfinished one can be resumed from there).
+function performedPanel(w) {
+  const fin = isFinished(w);
+  const status = fin ? '<span aria-hidden="true">✓ </span>Done' : 'Not finished';
+  return `<button class="row-btn done-panel${fin ? '' : ' unfinished'}" data-past="${w.id}" data-from="workout">
+      <span class="row-main">${escapeHtml(sessionLabel(w))}</span>
+      <span class="row-sub"><span class="${fin ? 'signal' : 'warn'}">${status}</span> · ${workoutFacts(w)}</span>
+    </button>`;
+}
+
+// A session planned for this day but done (or started) another day that week.
+function movedRow(it) {
+  const s = it.elsewhere.find(isFinished) || it.elsewhere[it.elsewhere.length - 1];
+  const day = dayName(isoDow(dayStart(s.performed_on)));
+  return `<button class="row-btn" data-past="${s.id}" data-from="workout">
+      <span class="row-main">${escapeHtml(it.p.label)}</span>
+      <span class="row-sub">Planned this day · ${isFinished(s) ? 'done' : 'started'} ${escapeHtml(day)}</span>
+    </button>`;
+}
+
+function ridePanel(p) {
+  return `<section class="panel ride-panel">
+      <p class="label">${BIKE_ICON} Ride${p.is_optional ? ' · optional' : ''}</p>
+      <h2 class="panel-title">${escapeHtml(p.label)}</h2>
+      ${p.notes ? `<p>${escapeHtml(p.notes)}</p>` : ''}
+      <p class="dim">Recorded on the watch, not logged here.</p>
+    </section>`;
+}
+
+// Nothing planned or done on the day. Today also lists what's next.
+function restDay(date) {
+  const today = todayStr();
+  if (!inBlock(date)) {
+    return `<section class="panel"><h2 class="panel-title">Nothing planned</h2>
+      <p class="dim">${escapeHtml(activeBlock.name)} runs ${escapeHtml(fmtDate(activeBlock.start_date))} – ${escapeHtml(fmtDate(blockEnd()))}.</p></section>`;
+  }
+  if (date !== today) {
+    return `<section class="panel"><h2 class="panel-title">Rest day</h2>
+      <p class="dim">Nothing planned this day.</p></section>`;
+  }
+  const upcoming = [];
+  for (let n = 1; n <= 7; n++) {
+    const d = addDays(today, n);
+    for (const p of plannedOn(d)) upcoming.push({ p, d });
+  }
+  const floating = plannedSessions.filter(s => !s.day_of_week);
+  const row = (p, attrs, sub) => `<li><button class="row-btn" ${attrs}>
+      <span class="row-main">${isRide(p) ? `${BIKE_ICON} ` : ''}${escapeHtml(p.label)}${p.is_optional ? ' <span class="dim">· optional</span>' : ''}</span>
+      <span class="row-sub">${escapeHtml(sub)}</span></button></li>`;
+  return `
+    <section class="panel">
+      <h2 class="panel-title">Rest day</h2>
+      <p class="dim">Nothing planned today. Pick a day or session to see it, or to do it today.</p>
+    </section>
+    <p class="label pad-x">Next up</p>
+    <ul class="rows">
+      ${upcoming.map(x => row(x.p, `data-date="${x.d}" data-pick="${x.p.id}"`, fmtDay(x.d))).join('')}
+      ${floating.map(p => row(p, `data-session="${p.id}"`, 'Any day')).join('')}
+    </ul>`;
 }
 
 // A workout left open today: the Start bar becomes "Resume", whatever is shown.
@@ -124,48 +321,71 @@ function showResumeBar() {
   show($('startBar'));
 }
 
-function renderRestDay() {
-  show($('startBar'), false);
-  const upcoming = plannedSessions
-    .filter(s => s.day_of_week)
-    .map(s => ({ s, until: daysUntilDow(s.day_of_week) }))
-    .filter(x => x.until > 0)
-    .sort((a, b) => a.until - b.until);
-  const floating = plannedSessions.filter(s => !s.day_of_week);
-  const row = (s, sub) => `<li><button class="row-btn" data-session="${s.id}">
-      <span class="row-main">${escapeHtml(s.label)}${s.is_optional ? ' <span class="dim">· optional</span>' : ''}</span>
-      <span class="row-sub">${escapeHtml(sub)}</span></button></li>`;
-  $('workoutBody').innerHTML = `
-    <section class="panel">
-      <p class="label">Today · ${escapeHtml(dayName(isoDow(new Date())))}</p>
-      <h2 class="panel-title">Rest day</h2>
-      <p class="dim">Nothing planned today. Pick a session to see it, or to do it today.</p>
-    </section>
-    <p class="label pad-x">Next up</p>
-    <ul class="rows">
-      ${upcoming.map(x => row(x.s, `${dayName(x.s.day_of_week)} · ${relDays(x.until)}`)).join('')}
-      ${floating.map(s => row(s, 'Any day')).join('')}
-    </ul>`;
-  showResumeBar();
+// ---------- The week strip ----------
+
+const BIKE_ICON = '<svg class="bike" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9.5 9h5.5l3.5 7.5M9.5 9l3 7.5L15 9M8 6h3"/></svg>';
+const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+function renderStrip() {
+  const today = todayStr();
+  const monday = weekOf(selectedDate);
+  const sunday = addDays(monday, 6);
+  const n = activeBlock ? blockWeeks().indexOf(monday) + 1 : 0;
+  const week = n ? `Week ${n} of ${activeBlock.weeks}` : monday === weekOf(today) ? 'This week' : 'Week';
+  const days = Array.from({ length: 7 }, (_, i) => dayCell(addDays(monday, i), i, today)).join('');
+  // "Any day" sessions, when the shown week is in the block.
+  const floating = activeBlock && monday <= blockEnd() && sunday >= activeBlock.start_date
+    ? plannedSessions.filter(p => !p.day_of_week) : [];
+  $('weekStrip').innerHTML = `
+    <div class="week-nav">
+      <button class="icon-btn" data-week="-1" aria-label="Previous week">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <p class="week-nav-mid"><span class="label">${escapeHtml(week)}</span>
+        <span class="num">${escapeHtml(fmtDate(monday))} – ${escapeHtml(fmtDate(sunday))}</span></p>
+      <button class="icon-btn" data-week="1" aria-label="Next week">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>
+      </button>
+    </div>
+    <div class="strip">${days}</div>
+    ${floating.length ? `<div class="any-day"><span class="label">Any day</span>${floating.map(p => {
+      const on = p.id === selectedSessionId;
+      return `<button class="btn-small${on ? ' on' : ''}" aria-pressed="${on}" data-session="${p.id}">${escapeHtml(p.label)}</button>`;
+    }).join('')}</div>` : ''}`;
 }
 
-// Chips: today's sessions first, labelled "Today" (the one planned for today's weekday,
-// and any planned session worked on today); "Rest day" only when there is neither.
-function renderSessionPicker() {
-  const todayDow = isoDow(new Date());
-  const isToday = s => s.day_of_week === todayDow || doneOrOpenToday(s.id);
-  const today = plannedSessions.filter(isToday);
-  const chips = [];
-  if (!today.length && plannedSessions.length) chips.push(chip(null, 'Today', 'Rest day'));
-  for (const s of today) chips.push(chip(s.id, 'Today', s.label));
-  for (const s of plannedSessions.filter(x => !isToday(x))) chips.push(chip(s.id, dayName(s.day_of_week), s.label));
-  $('sessionPicker').innerHTML = chips.join('');
-}
+// One day of the strip: weekday letter, date, and a mark for what the day holds
+// (always with a spoken label; the marks are symbols, not colour alone).
+function dayCell(date, i, today) {
+  const info = activeBlock ? dayInfo(date) : { performed: weekSessions.filter(s => s.performed_on === date), items: [] };
+  const fin = info.performed.filter(isFinished);
+  const strength = info.items.filter(it => it.state !== 'ride');
+  const rides = info.items.filter(it => it.state === 'ride');
+  let mark = '', cls = 'rest', said = [];
+  for (const s of info.performed) said.push(`${sessionLabel(s)} ${isFinished(s) ? 'done' : 'not finished'}`);
+  for (const it of strength) {
+    if (it.state === 'done' || it.state === 'open') continue; // said above
+    const what = it.state === 'moved' ? `done ${dayName(isoDow(dayStart(it.elsewhere[0].performed_on)))}`
+      : { todo: it.p.is_optional ? 'optional' : 'planned', missed: 'missed', skipped: 'not done' }[it.state];
+    said.push(`${it.p.label} ${what}`);
+  }
+  for (const it of rides) said.push(`ride: ${it.p.label}`);
 
-function chip(id, day, label) {
-  const on = id === selectedSessionId;
-  return `<button class="chip${on ? ' on' : ''}" aria-pressed="${on}" data-session="${id ?? ''}">
-    <span class="chip-day">${escapeHtml(day)}</span><span class="chip-label">${escapeHtml(label)}</span></button>`;
+  if (fin.length) { mark = '✓'; cls = 'done'; }
+  else if (info.performed.length) { mark = '◐'; cls = 'open'; }
+  else if (strength.some(it => it.state === 'todo' && !it.p.is_optional)) { mark = '●'; cls = 'todo'; }
+  else if (strength.some(it => it.state === 'todo')) { mark = '○'; cls = 'todo'; }
+  else if (strength.some(it => it.state === 'missed')) { mark = '!'; cls = 'missed'; }
+  else if (!rides.length && (strength.length || inBlock(date))) { mark = '–'; cls = 'rest'; }
+  if (!said.length) said.push(inBlock(date) ? 'rest day' : 'nothing planned');
+
+  const on = date === selectedDate;
+  const label = `${fmtDayLong(date)}${date === today ? ', today' : ''}: ${said.join(', ')}`;
+  return `<button class="day${on ? ' on' : ''}${date === today ? ' today' : ''}" data-date="${date}" aria-pressed="${on}" aria-label="${escapeHtml(label).replace(/"/g, '&quot;')}">
+      <span class="day-name">${DAY_LETTERS[i]}</span>
+      <span class="day-num num">${dayStart(date).getDate()}</span>
+      <span class="day-marks"><span class="mark ${cls}">${mark}</span>${rides.length ? BIKE_ICON : ''}</span>
+    </button>`;
 }
 
 function exerciseRow(pe, t, list) {
@@ -236,18 +456,18 @@ function estimateMinutes(list, targets) {
   return Math.max(1, Math.round(secs / 60));
 }
 
-const blockWeekLabel = () => `${activeBlock.name} · ${blockWeekText()}`;
-
-const relDays = n => (n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days (${fmtDate(addDays(todayStr(), n))})`);
-
-// One handler for every chip and row button that picks a session.
+// Day cells, week arrows, "Back to today", rows and chips that pick a session.
 $('main').addEventListener('click', ev => {
+  const w = ev.target.closest('[data-week]');
+  if (w) { shiftWeek(Number(w.dataset.week)); return; }
+  const d = ev.target.closest('[data-date]');
+  if (d) { selectDate(d.dataset.date, d.dataset.pick || null); return; }
   const b = ev.target.closest('[data-session]');
   if (b) selectSession(b.dataset.session || null);
 });
 
 $('main').addEventListener('click', ev => {
-  if (ev.target.closest('[data-start-again]') && selectedSessionId) startLive(selectedSessionId);
+  if (ev.target.closest('[data-start-again]') && shownSessionId) startLive(shownSessionId);
 });
 
 $('startBtn').addEventListener('click', async () => {
@@ -260,7 +480,7 @@ $('startBtn').addEventListener('click', async () => {
       console.error(e);
       showToast('Could not reopen the workout in progress.');
     }
-  } else if (selectedSessionId) {
-    startLive(selectedSessionId);
+  } else if (shownSessionId) {
+    startLive(shownSessionId);
   }
 });

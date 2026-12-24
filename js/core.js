@@ -28,6 +28,8 @@ function addDays(dateStr, n) {
 // The Monday of a date's ISO week (YYYY-MM-DD). Weeks run Mon–Sun throughout the app.
 const weekOf = dateStr => addDays(dateStr, 1 - isoDow(dayStart(dateStr)));
 const fmtDate = dateStr => dayStart(dateStr).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); // "Dec 16"
+const fmtDay = dateStr => dayStart(dateStr).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); // "Wed, Dec 16"
+const fmtDayLong = dateStr => dayStart(dateStr).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }); // "Wednesday, December 16"
 
 // A new row id made in the browser, so the app knows a new row's id without reading it back.
 // The fallback is for plain-http pages (a phone testing against the Mac's LAN address), which lack randomUUID.

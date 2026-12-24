@@ -20,7 +20,7 @@ async function loadPlan() {
   activeBlock = blocks[0] || null;
   if (!activeBlock) return;
   plannedSessions = await must(sb.from('planned_sessions')
-    .select('id, label, day_of_week, is_optional, sort_order, notes')
+    .select('id, label, day_of_week, is_optional, sort_order, notes, kind')
     .eq('block_id', activeBlock.id).order('sort_order'));
   if (!plannedSessions.length) return;
   const rows = await must(sb.from('planned_exercises')
@@ -39,11 +39,8 @@ function planExerciseIds() {
   return [...ids];
 }
 
-// The planned session for a weekday (ISO), if any.
-const sessionForDow = dow => plannedSessions.find(s => s.day_of_week === dow) || null;
-
-// Days from today until the next `dow` (0 = today).
-const daysUntilDow = dow => (dow - isoDow(new Date()) + 7) % 7;
+// A planned ride: no exercises; recorded on the watch, not in the app.
+const isRide = p => p.kind === 'ride';
 
 // The block's weeks as ISO weeks (Mon–Sun): the Monday of each, first to last.
 // Week 1 is the week start_date falls in; days before start_date aren't part of the block.
@@ -52,11 +49,18 @@ function blockWeeks() {
   return Array.from({ length: activeBlock.weeks }, (_, i) => addDays(first, i * 7));
 }
 
-// "week 2 of 6", "starts Dec 16" or "finished (6 weeks)", for today.
-function blockWeekText() {
-  const today = todayStr();
-  if (today < activeBlock.start_date) return `starts ${fmtDate(activeBlock.start_date)}`;
-  const week = blockWeeks().indexOf(weekOf(today)) + 1;
+// The block's last day (the Sunday of its last week).
+const blockEnd = () => addDays(blockWeeks()[activeBlock.weeks - 1], 6);
+// Whether a date is within the active block (planned sessions apply only then).
+const inBlock = date => !!activeBlock && date >= activeBlock.start_date && date <= blockEnd();
+
+// The active block's planned sessions on a date (by weekday), in sort_order.
+const plannedOn = date => (inBlock(date) ? plannedSessions.filter(p => p.day_of_week === isoDow(dayStart(date))) : []);
+
+// "week 2 of 6", "starts Dec 16" or "finished (6 weeks)", for a date (default today).
+function blockWeekText(date = todayStr()) {
+  if (date < activeBlock.start_date) return `starts ${fmtDate(activeBlock.start_date)}`;
+  const week = blockWeeks().indexOf(weekOf(date)) + 1;
   if (!week) return `finished (${activeBlock.weeks} weeks)`;
   return `week ${week} of ${activeBlock.weeks}`;
 }

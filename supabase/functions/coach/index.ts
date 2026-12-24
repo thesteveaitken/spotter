@@ -27,6 +27,7 @@ const SPOTTER_CONVENTIONS = `Spotter conventions:
 - Units: weights in pounds (weight_lbs is per dumbbell for dumbbell work; null = bodyweight); times in seconds.
 - exercises.measure 'time': planned rep_min/rep_max are seconds and sets log duration_seconds; 'reps': sets log reps.
 - planned_sessions.day_of_week is ISO (1 = Mon ... 7 = Sun); null = floating/optional.
+- planned_sessions.kind: 'strength' (planned exercises, logged in Spotter) or 'ride' (a planned ride: no planned exercises; put the target in notes, e.g. '60 min easy, zone 2'; recorded on the watch, not in Spotter). The app shows rides in its week calendar and never marks them done or missed.
 - sessions.performed_on is the athlete's local date. shoulder_pain (0-10) and session_rpe (1-10) null = workout not finished.
 - sets.is_warmup = true rows are warm-ups (excluded from progression). planned_exercises.warmups = [{pct, reps, rest}], pct of the day's working weight.
 - Standard exercises have user_id null (read only); you may add exercises with the athlete's user_id.

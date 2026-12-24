@@ -71,6 +71,9 @@ create unique index if not exists blocks_one_active_per_user on public.blocks (u
 -- ---------------------------------------------------------------------
 -- planned_sessions: the template days in a block (e.g. "Full Body A" on
 -- Wednesday). day_of_week is ISO: 1 = Mon ... 7 = Sun; null = floating.
+-- kind: 'strength' (has planned exercises, logged in the app) or 'ride'
+-- (no planned exercises; recorded on the Garmin watch, not in the app;
+-- put the target in notes, e.g. '60 min easy, zone 2').
 -- ---------------------------------------------------------------------
 create table if not exists public.planned_sessions (
   id           uuid primary key default gen_random_uuid(),
@@ -80,8 +83,10 @@ create table if not exists public.planned_sessions (
   day_of_week  smallint check (day_of_week between 1 and 7),
   is_optional  boolean not null default false,
   sort_order   smallint not null default 0,
-  notes        text
+  notes        text,
+  kind         text not null default 'strength' check (kind in ('strength','ride'))
 );
+alter table public.planned_sessions add column if not exists kind text not null default 'strength' check (kind in ('strength','ride'));
 
 
 -- ---------------------------------------------------------------------

@@ -14,7 +14,7 @@ const SESSION_LIST_COLUMNS = 'id, planned_session_id, performed_on, started_at, 
 
 // A session already loaded by History or Plan.
 const knownSession = id => historySessions.find(x => x.id === id) || overviewSessions.find(x => x.id === id)
-  || todaySessions.find(x => x.id === id);
+  || todaySessions.find(x => x.id === id) || weekSessions.find(x => x.id === id);
 
 const HISTORY_LIMIT = 200; // enough for a long while; paging can come later
 
@@ -122,7 +122,7 @@ async function openPastSession(id, from = 'history') {
 
 const backHtml = () => `<button class="btn-quiet back-btn" data-nav="${pastFrom}">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-    ${{ plan: 'Plan', workout: 'Today' }[pastFrom] || 'History'}</button>`;
+    ${{ plan: 'Plan', workout: selectedDate === todayStr() ? 'Today' : fmtDay(selectedDate) }[pastFrom] || 'History'}</button>`;
 
 function renderPast(s, sets, planned) {
   // Planned exercises in plan order, each with its logged sets; then anything logged
@@ -202,11 +202,13 @@ async function resumePast(id) {
 }
 
 // Menu and logo nav (Today / Plan / History), the back button, and rows that open a past workout.
+// The logo and menu's Today go to today; a back button returns to the day it came from.
 document.addEventListener('click', ev => {
   const nav = ev.target.closest('[data-nav]');
   if (nav) {
     if (nav.dataset.nav === 'history') openHistory();
     else if (nav.dataset.nav === 'plan') openPlanOverview();
+    else if (nav.closest('header')) openToday();
     else { showView('workout'); loadWorkoutView(); }
     return;
   }

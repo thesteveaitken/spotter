@@ -88,25 +88,48 @@ header {
 }
 main#main { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
 
-/* Session picker: a horizontal row of chips */
-.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; }
-.chips::-webkit-scrollbar { display: none; }
-.chip {
-  flex: 0 0 auto;
+/* Week strip (js/workout.js): week arrows, seven day cells, "any day" sessions.
+   The selected day is filled with the signal colour; today has a signal outline.
+   Marks are symbols (✓ ● ○ ! – and a bike), each cell also has a spoken label. */
+.week-strip { padding: 4px 0 12px; }
+.week-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.week-nav-mid { margin: 0; display: flex; flex-direction: column; align-items: center; }
+.week-nav-mid .num { font-size: 15px; }
+.strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
+.day {
+  min-width: 0;
+  min-height: 72px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  min-height: 52px;
-  padding: 6px 12px;
-  border: 1px solid var(--control-line);
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 0;
+  border: 1px solid var(--panel-line);
   border-radius: 12px;
   background: var(--panel);
-  text-align: left;
 }
-.chip-day { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
-.chip-label { font-size: 15px; font-weight: 500; white-space: nowrap; }
-.chip.on { border-color: var(--signal); background: var(--control); }
-.chip.on .chip-day { color: var(--signal); }
+.day-name { font-size: 11px; letter-spacing: 0.08em; color: var(--dim); }
+.day-num { font-size: 18px; font-weight: 600; line-height: 1.1; }
+.day-marks { display: flex; align-items: center; gap: 2px; min-height: 18px; font-size: 14px; line-height: 1; }
+.mark.done, .mark.todo { color: var(--signal); }
+.mark.open, .mark.missed { color: var(--warn); font-weight: 600; }
+.mark.rest { color: var(--dim); }
+.day .bike { color: var(--signal); }
+.day.today { border-color: var(--signal); }
+.day.today .day-name { color: var(--signal); }
+.day.on { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
+.day.on .day-name, .day.on .mark, .day.on .bike { color: var(--on-signal); }
+.any-day { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.btn-small.on { border-color: var(--signal); color: var(--signal); }
+.day-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 4px; }
+.day-head .btn-link { color: var(--dim); font-size: 14px; }
+.ride-panel .label { display: flex; align-items: center; gap: 6px; color: var(--signal); }
+#workoutBody > .row-btn, #workoutBody > .panel { margin-bottom: 8px; }
+.done-panel.unfinished { border-color: var(--warn); }
+.done-panel.unfinished .row-main { color: var(--text); }
+.week-row .bike { vertical-align: -2px; color: var(--signal); }
+.row-main .bike { vertical-align: -2px; color: var(--signal); }
 
 /* Panels */
 .panel {

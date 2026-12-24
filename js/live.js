@@ -81,6 +81,7 @@ async function startLive(plannedSessionId) {
   if (!ps || !list.length) return;
   const sessionId = newId();
   const startedAt = new Date();
+  selectedSessionId = ps.id; // afterwards, the workout view shows this session, today
   await withBusy($('startBtn'), 'Starting…', async () => {
     try {
       await must(sb.from('sessions').insert({
@@ -102,6 +103,7 @@ async function startLive(plannedSessionId) {
 
 function enterLive(state) {
   live = { editing: null, lastRetry: 0, finish: { pain: null, rpe: null, notes: '' }, ...state };
+  selectedDate = todayStr(); // leaving the workout returns to today
   document.body.classList.add('live');
   show($('view-workout'), false);
   show($('view-live'));
@@ -118,6 +120,7 @@ async function resumeLive(session) {
   const ps = plannedSessions.find(p => p.id === session.planned_session_id);
   const list = plannedBySession.get(session.planned_session_id) || [];
   if (!ps || !list.length) return false;
+  selectedSessionId = ps.id;
   const rows = (await must(sb.from('sets')
     .select('id, session_id, planned_exercise_id, set_number, weight_lbs, reps, duration_seconds, is_warmup, started_at, completed_at')
     .eq('session_id', session.id))).filter(r => r.session_id === session.id);

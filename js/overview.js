@@ -73,7 +73,7 @@ function weekPanel(monday, n) {
     if (date && date < activeBlock.start_date) continue; // before the block began
     const mine = inWeek.filter(s => s.planned_session_id === p.id);
     mine.forEach(s => used.add(s.id));
-    if (!p.is_optional) {
+    if (!p.is_optional && !isRide(p)) {
       planned++;
       if (mine.some(isFinished)) done++;
     }
@@ -98,11 +98,14 @@ function weekPanel(monday, n) {
 }
 
 // One planned session in one week. A row with a logged workout opens it; otherwise
-// the row opens the session's targets in the workout view (where it can be started today).
+// the row opens its day in the workout view (where it can be started today).
+// Rides are recorded on the watch, so they're never marked done or missed here.
 function plannedRow(p, date, mine, { today, current, over }) {
   const finished = mine.filter(isFinished);
-  let status = '', cls = '', target = `data-open-session="${p.id}"`;
-  if (finished.length) {
+  let status = '', cls = '', target = `data-open-session="${p.id}" data-open-date="${date || ''}"`;
+  if (isRide(p)) {
+    if (date === today) { status = 'Today'; cls = 'today'; }
+  } else if (finished.length) {
     status = `<span aria-hidden="true">✓ </span>Done ${finished.map(s => dayName(isoDow(dayStart(s.performed_on)))).join(', ')}`;
     cls = 'done';
     target = `data-past="${finished[0].id}" data-from="plan"`;
@@ -122,8 +125,8 @@ function plannedRow(p, date, mine, { today, current, over }) {
   return `<li><button class="week-row" ${target}>
       <span class="week-day">${escapeHtml(dayName(p.day_of_week))}</span>
       <span class="week-what">
-        <span class="row-main">${escapeHtml(p.label)}</span>
-        <span class="row-sub">${escapeHtml(when)}${p.is_optional ? ' · optional' : ''}</span>
+        <span class="row-main">${isRide(p) ? `${BIKE_ICON} ` : ''}${escapeHtml(p.label)}</span>
+        <span class="row-sub">${escapeHtml(when)}${isRide(p) ? ' · ride, on the watch' : ''}${p.is_optional ? ' · optional' : ''}</span>
       </span>
       <span class="week-status ${cls}">${status}</span>
     </button></li>`;
@@ -142,10 +145,11 @@ function extraRow(s) {
     </button></li>`;
 }
 
-// A planned session's row with nothing logged: show its targets in the workout view.
+// A planned session's row with nothing logged: show its day (an "any day" one: today) in the workout view.
 $('main').addEventListener('click', ev => {
   const b = ev.target.closest('[data-open-session]');
   if (!b) return;
+  selectedDate = b.dataset.openDate || todayStr();
   selectedSessionId = b.dataset.openSession;
   showView('workout');
   loadWorkoutView();
