@@ -116,7 +116,8 @@ function selectSession(id) {
 
 // What a date holds: workouts done that day, and the planned sessions for its weekday,
 // each with a state: ride, done / open (worked on that day), moved (worked on another
-// day that week), missed / skipped (optional) once the day is past, or todo.
+// day that week), missed / skipped (optional) once its week is over, or todo (an earlier
+// day's session can still be done that week, as in the Plan view).
 function dayInfo(date) {
   const today = todayStr();
   const performed = weekSessions.filter(s => s.performed_on === date);
@@ -128,7 +129,7 @@ function dayInfo(date) {
     if (isRide(p)) state = 'ride';
     else if (here.length) state = here.some(isFinished) ? 'done' : 'open';
     else if (elsewhere.length) state = 'moved';
-    else if (date < today) state = p.is_optional ? 'skipped' : 'missed';
+    else if (addDays(weekOf(date), 6) < today) state = p.is_optional ? 'skipped' : 'missed';
     else state = 'todo';
     return { p, state, elsewhere };
   });
@@ -219,7 +220,7 @@ function sessionSection(s, date, info) {
   else if (!s.day_of_week) status = 'Any day';
   else if (!it) status = `Planned ${dayName(s.day_of_week)}`;
   else status = {
-    todo: date === today ? 'Today' : 'Upcoming · targets if done next',
+    todo: date === today ? 'Today' : date < today ? 'Not done yet · still this week' : 'Upcoming · targets if done next',
     missed: 'Missed',
     skipped: 'Not done',
     done: 'Done',
@@ -370,6 +371,7 @@ function dayCell(date, i, today) {
   for (const it of strength) {
     if (it.state === 'done' || it.state === 'open') continue; // said above
     const what = it.state === 'moved' ? `done ${dayName(isoDow(dayStart(it.elsewhere[0].performed_on)))}`
+      : it.state === 'todo' && date < today ? 'not done yet, still this week'
       : { todo: it.p.is_optional ? 'optional' : 'planned', missed: 'missed', skipped: 'not done' }[it.state];
     said.push(`${it.p.label} ${what}`);
   }
