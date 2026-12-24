@@ -93,6 +93,9 @@ main#main { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
    Marks are symbols (✓ ● ○ ! – and a bike), each cell also has a spoken label. */
 .week-strip { padding: 4px 0 12px; }
 .week-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* Week arrows: quiet (no box), same 44px tap target. */
+.week-nav .icon-btn { width: 44px; height: 44px; border-color: transparent; background: transparent; color: var(--dim); }
+.week-nav .icon-btn:active { background: var(--control); color: var(--text); }
 .week-nav-mid { margin: 0; display: flex; flex-direction: column; align-items: center; }
 .week-nav-mid .num { font-size: 15px; }
 .strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 8px; }
