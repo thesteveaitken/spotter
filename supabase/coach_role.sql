@@ -12,11 +12,14 @@
 --     linked users' own (never the standard library).
 --   * blocks, planned_sessions: read, add, change; no delete (retire a
 --     block with is_active = false).
+--   * session_week_changes: read, add, change, delete (deleting one puts
+--     that week back to the repeating plan).
 --   * planned_exercises: read, add, change; delete only when no set was
 --     logged against it (deleting one would unlink those sets, and
 --     History would show them as unplanned).
 --   * Every write keeps ownership consistent: a planned session goes in a
---     block of the same user, a planned exercise in a planned session of
+--     block of the same user, a week change on a planned session of the
+--     same user, a planned exercise in a planned session of
 --     the same user, using a standard exercise or that user's own.
 --   * Nothing else: no auth schema, no other tables, no deletes elsewhere.
 --
@@ -127,6 +130,33 @@ create policy "coach: change planned_sessions" on public.planned_sessions
                 where b.id = planned_sessions.block_id and b.user_id = planned_sessions.user_id)
   );
 
+-- session_week_changes: on a planned session of the same user.
+drop policy if exists "coach: read session_week_changes" on public.session_week_changes;
+create policy "coach: read session_week_changes" on public.session_week_changes
+  for select to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+drop policy if exists "coach: add session_week_changes" on public.session_week_changes;
+create policy "coach: add session_week_changes" on public.session_week_changes
+  for insert to coach
+  with check (
+    user_id in (select l.user_id from public.coach_links l where l.role = current_user)
+    and exists (select 1 from public.planned_sessions ps
+                where ps.id = session_week_changes.planned_session_id and ps.user_id = session_week_changes.user_id)
+  );
+drop policy if exists "coach: change session_week_changes" on public.session_week_changes;
+create policy "coach: change session_week_changes" on public.session_week_changes
+  for update to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user))
+  with check (
+    user_id in (select l.user_id from public.coach_links l where l.role = current_user)
+    and exists (select 1 from public.planned_sessions ps
+                where ps.id = session_week_changes.planned_session_id and ps.user_id = session_week_changes.user_id)
+  );
+drop policy if exists "coach: delete session_week_changes" on public.session_week_changes;
+create policy "coach: delete session_week_changes" on public.session_week_changes
+  for delete to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+
 -- planned_exercises: in a planned session of the same user, using a
 -- standard exercise or that user's own.
 drop policy if exists "coach: read planned_exercises" on public.planned_exercises;
@@ -186,3 +216,4 @@ grant insert, update on
   public.exercises, public.blocks, public.planned_sessions, public.planned_exercises
 to coach;
 grant delete on public.planned_exercises to coach;
+grant select, insert, update, delete on public.session_week_changes to coach;

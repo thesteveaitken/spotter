@@ -53,6 +53,7 @@ TABLES = {
     "exercises":         ["id"],
     "blocks":            ["id"],
     "planned_sessions":  ["id"],
+    "session_week_changes": ["id"],
     "planned_exercises": ["id"],
     "sessions":          ["id"],
     "sets":              ["id"],

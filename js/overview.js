@@ -55,8 +55,8 @@ function renderPlanOverview() {
   if (cur && cur !== body.querySelector('.week')) cur.scrollIntoView({ block: 'start' });
 }
 
-// Planned sessions in weekday order (Mon … Sun), "any day" ones last.
-const byWeekday = () => [...plannedSessions].sort((a, b) =>
+// A week's planned sessions in weekday order (Mon … Sun), "any day" ones last.
+const byWeekday = monday => weekPlan(monday).sort((a, b) =>
   (a.day_of_week ?? 8) - (b.day_of_week ?? 8) || a.sort_order - b.sort_order);
 
 function weekPanel(monday, n) {
@@ -68,12 +68,13 @@ function weekPanel(monday, n) {
   const used = new Set();
   const rows = [];
   let planned = 0, done = 0;
-  for (const p of byWeekday()) {
+  for (const p of byWeekday(monday)) {
     const date = p.day_of_week ? addDays(monday, p.day_of_week - 1) : null;
     if (date && date < activeBlock.start_date) continue; // before the block began
     const mine = inWeek.filter(s => s.planned_session_id === p.id);
     mine.forEach(s => used.add(s.id));
-    if (!p.is_optional && !isRide(p)) {
+    // A skipped session counts only if it was done anyway.
+    if (!p.is_optional && !isRide(p) && (!p.skipped || mine.some(isFinished))) {
       planned++;
       if (mine.some(isFinished)) done++;
     }
@@ -103,7 +104,10 @@ function weekPanel(monday, n) {
 function plannedRow(p, date, mine, { today, current, over }) {
   const finished = mine.filter(isFinished);
   let status = '', cls = '', target = `data-open-session="${p.id}" data-open-date="${date || ''}"`;
-  if (isRide(p)) {
+  if (p.skipped && !mine.length) {
+    status = 'Skipped this week';
+    cls = 'dim';
+  } else if (isRide(p)) {
     if (date === today) { status = 'Today'; cls = 'today'; }
   } else if (finished.length) {
     status = `<span aria-hidden="true">✓ </span>Done ${finished.map(s => dayName(isoDow(dayStart(s.performed_on)))).join(', ')}`;
@@ -126,7 +130,7 @@ function plannedRow(p, date, mine, { today, current, over }) {
       <span class="week-day">${escapeHtml(dayName(p.day_of_week))}</span>
       <span class="week-what">
         <span class="row-main">${isRide(p) ? `${BIKE_ICON} ` : ''}${escapeHtml(p.label)}</span>
-        <span class="row-sub">${escapeHtml(when)}${isRide(p) ? ' · ride, on the watch' : ''}${p.is_optional ? ' · optional' : ''}</span>
+        <span class="row-sub">${escapeHtml(when)}${isRide(p) ? ' · ride, on the watch' : ''}${weekNote(p) ? ` · ${escapeHtml(weekNote(p))}` : ''}${p.is_optional ? ' · optional' : ''}</span>
       </span>
       <span class="week-status ${cls}">${status}</span>
     </button></li>`;

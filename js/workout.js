@@ -165,8 +165,11 @@ function renderWorkout() {
   const today = todayStr();
   const info = dayInfo(date);
   const candidates = focusCandidates(date, info);
-  const picked = plannedSessions.find(p => p.id === selectedSessionId && !isRide(p));
-  const focus = picked || plannedSessions.find(p => p.id === candidates[0]) || null;
+  // As planned this week; a session from another week (e.g. done today) falls back to its usual form.
+  const week = weekPlan(weekOf(date));
+  const find = id => week.find(p => p.id === id) || plannedSessions.find(p => p.id === id);
+  const picked = find(selectedSessionId);
+  const focus = (picked && !isRide(picked) ? picked : find(candidates[0])) || null;
   shownSessionId = focus?.id ?? null;
 
   const parts = [];
@@ -180,7 +183,7 @@ function renderWorkout() {
     if (it.state === 'ride') parts.push(ridePanel(it.p));
     else if (it.state === 'moved') parts.push(movedRow(it));
   }
-  const others = candidates.filter(id => id !== focus?.id).map(id => plannedSessions.find(p => p.id === id));
+  const others = candidates.filter(id => id !== focus?.id).map(find);
   if (others.length) {
     parts.push(`<p class="label pad-x">Also planned</p><ul class="rows">${others.map(p => `<li>
       <button class="row-btn" data-session="${p.id}">
@@ -210,8 +213,10 @@ function sessionSection(s, date, info) {
   const list = plannedBySession.get(s.id) || [];
   const targets = new Map(list.map(pe => [pe.id, targetsFor(pe)]));
   const it = info.items.find(x => x.p.id === s.id);
+  const done = date === today && doneToday(s.id);
   let status;
-  if (!s.day_of_week) status = 'Any day';
+  if (s.skipped) status = done ? 'Done' : 'Skipped this week';
+  else if (!s.day_of_week) status = 'Any day';
   else if (!it) status = `Planned ${dayName(s.day_of_week)}`;
   else status = {
     todo: date === today ? 'Today' : 'Upcoming · targets if done next',
@@ -221,8 +226,7 @@ function sessionSection(s, date, info) {
     open: 'In progress',
     moved: 'Done another day',
   }[it.state];
-  const meta = [status, s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
-  const done = date === today && doneToday(s.id);
+  const meta = [status, weekNote(s), s.is_optional ? 'optional' : ''].filter(Boolean).join(' · ');
   return `
     <section class="session-head">
       <h2 class="session-title">${escapeHtml(s.label)}</h2>
@@ -273,7 +277,7 @@ function movedRow(it) {
 
 function ridePanel(p) {
   return `<section class="panel ride-panel">
-      <p class="label">${BIKE_ICON} Ride${p.is_optional ? ' · optional' : ''}</p>
+      <p class="label">${BIKE_ICON} Ride${weekNote(p) ? ` · ${escapeHtml(weekNote(p))}` : ''}${p.is_optional ? ' · optional' : ''}</p>
       <h2 class="panel-title">${escapeHtml(p.label)}</h2>
       ${p.notes ? `<p>${escapeHtml(p.notes)}</p>` : ''}
       <p class="dim">Recorded on the watch, not logged here.</p>
@@ -296,7 +300,7 @@ function restDay(date) {
     const d = addDays(today, n);
     for (const p of plannedOn(d)) upcoming.push({ p, d });
   }
-  const floating = plannedSessions.filter(s => !s.day_of_week);
+  const floating = anyDayIn(weekOf(today));
   const row = (p, attrs, sub) => `<li><button class="row-btn" ${attrs}>
       <span class="row-main">${isRide(p) ? `${BIKE_ICON} ` : ''}${escapeHtml(p.label)}${p.is_optional ? ' <span class="dim">· optional</span>' : ''}</span>
       <span class="row-sub">${escapeHtml(sub)}</span></button></li>`;
@@ -335,7 +339,7 @@ function renderStrip() {
   const days = Array.from({ length: 7 }, (_, i) => dayCell(addDays(monday, i), i, today)).join('');
   // "Any day" sessions, when the shown week is in the block.
   const floating = activeBlock && monday <= blockEnd() && sunday >= activeBlock.start_date
-    ? plannedSessions.filter(p => !p.day_of_week) : [];
+    ? anyDayIn(monday) : [];
   $('weekStrip').innerHTML = `
     <div class="week-nav">
       <button class="icon-btn" data-week="-1" aria-label="Previous week">

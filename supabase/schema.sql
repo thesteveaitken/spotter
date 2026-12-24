@@ -74,6 +74,8 @@ create unique index if not exists blocks_one_active_per_user on public.blocks (u
 -- kind: 'strength' (has planned exercises, logged in the app) or 'ride'
 -- (no planned exercises; recorded on the Garmin watch, not in the app;
 -- put the target in notes, e.g. '60 min easy, zone 2').
+-- only_week: null = repeats every week of the block; a date (the Monday of
+-- a week) = an extra session that exists in that week only.
 -- ---------------------------------------------------------------------
 create table if not exists public.planned_sessions (
   id           uuid primary key default gen_random_uuid(),
@@ -84,9 +86,35 @@ create table if not exists public.planned_sessions (
   is_optional  boolean not null default false,
   sort_order   smallint not null default 0,
   notes        text,
-  kind         text not null default 'strength' check (kind in ('strength','ride'))
+  kind         text not null default 'strength' check (kind in ('strength','ride')),
+  only_week    date check (extract(isodow from only_week) = 1)
 );
 alter table public.planned_sessions add column if not exists kind text not null default 'strength' check (kind in ('strength','ride'));
+alter table public.planned_sessions add column if not exists only_week date check (extract(isodow from only_week) = 1);
+
+
+-- ---------------------------------------------------------------------
+-- session_week_changes: how one planned session differs in one week
+-- (moved, skipped, or a different note), without touching the repeating
+-- plan. At most one row per session per week; no row = as planned.
+-- week_start: the Monday of the week. day_of_week: the ISO day it moves to
+-- that week (null = its usual day). is_skipped: not planned that week (so
+-- not missed either). notes: replaces the session's notes that week, e.g.
+-- a shorter ride (null = the usual notes). Deleting a row undoes it.
+-- ---------------------------------------------------------------------
+create table if not exists public.session_week_changes (
+  id                  uuid primary key default gen_random_uuid(),
+  user_id             uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  planned_session_id  uuid not null references public.planned_sessions(id) on delete cascade,
+  week_start          date not null check (extract(isodow from week_start) = 1),
+  day_of_week         smallint check (day_of_week between 1 and 7),
+  is_skipped          boolean not null default false,
+  notes               text,
+  created_at          timestamptz not null default now(),
+  unique (planned_session_id, week_start),
+  check (not (is_skipped and day_of_week is not null)),
+  check (is_skipped or day_of_week is not null or notes is not null)
+);
 
 
 -- ---------------------------------------------------------------------
@@ -185,6 +213,7 @@ create index if not exists sets_user_exercise on public.sets (user_id, exercise_
 alter table public.exercises          enable row level security;
 alter table public.blocks             enable row level security;
 alter table public.planned_sessions   enable row level security;
+alter table public.session_week_changes enable row level security;
 alter table public.planned_exercises  enable row level security;
 alter table public.sessions           enable row level security;
 alter table public.sets               enable row level security;
@@ -223,6 +252,12 @@ create policy "planned_sessions: own rows" on public.planned_sessions
     user_id = (select auth.uid())
     and exists (select 1 from public.blocks b where b.id = planned_sessions.block_id)
   );
+
+-- session_week_changes: the app only reads them (the coach writes them).
+drop policy if exists "session_week_changes: read own" on public.session_week_changes;
+create policy "session_week_changes: read own" on public.session_week_changes
+  for select to authenticated
+  using (user_id = (select auth.uid()));
 
 -- planned_exercises: own rows, in the user's own planned session, using
 -- an exercise the user can see.
@@ -266,11 +301,12 @@ grant select, insert, update, delete on
   public.exercises, public.blocks, public.planned_sessions,
   public.planned_exercises, public.sessions, public.sets
 to authenticated;
+grant select on public.session_week_changes to authenticated;
 
 -- The secret key (service_role) is used only by scripts/backup.py (read)
 -- and scripts/restore_backup.py (add or reset rows; it never deletes).
 grant select, insert, update on
-  public.exercises, public.blocks, public.planned_sessions,
+  public.exercises, public.blocks, public.planned_sessions, public.session_week_changes,
   public.planned_exercises, public.sessions, public.sets
 to service_role;
 
