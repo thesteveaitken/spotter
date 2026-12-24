@@ -56,7 +56,7 @@ async function fetchToken(): Promise<string> {
 }
 
 // GET a Personal API path; on 401, get a fresh token once and retry.
-async function garminGet(path: string, params: Record<string, string | number | undefined> = {}): Promise<unknown> {
+export async function garminGet(path: string, params: Record<string, string | number | undefined> = {}): Promise<unknown> {
   if (!baseAllowed) throw new Error(`Refusing Garmin base URL ${BASE}: HTTPS only.`);
   const url = new URL(path, BASE + "/");
   if (url.origin !== base.origin || !path.startsWith("/") || path.startsWith(TOKEN_PATH)) {

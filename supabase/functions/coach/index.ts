@@ -10,6 +10,10 @@
 // security (supabase/coach_role.sql here and in CalTal), Garmin's read-only API,
 // and the intervals.icu module (GET only: its key can't be scoped).
 //
+// One other route: POST .../coach/sync-activities, called by the Spotter app (signed
+// in as its user, not with the connector's secret) to copy ride summaries into
+// Spotter's activities table. See activities.ts.
+//
 // Secrets (supabase secrets set ...): COACH_MCP_TOKEN, SPOTTER_COACH_PASSWORD,
 // CALTAL_COACH_PASSWORD, CALTAL_PG_HOST, GARMIN_PERSONAL_API_KEY, INTERVALS_API_KEY.
 // Deploy with JWT verification off (the function checks its own secret):
@@ -19,6 +23,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { registerPostgres } from "./postgres.ts";
 import { registerGarmin } from "./garmin.ts";
 import { registerIntervals } from "./intervals.ts";
+import { handleActivitySync } from "./activities.ts";
 
 // Trimmed: a secret pasted with a trailing newline (e.g. from `... | pbcopy`) must still match.
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
@@ -35,6 +40,7 @@ const SPOTTER_CONVENTIONS = `Spotter conventions:
 - Inserts must set user_id explicitly: (select user_id from public.coach_links) when one athlete is linked.
 - One active block per user: set the old block's is_active = false before adding a new active one. Blocks and planned sessions can't be deleted; planned exercises can be deleted only if no sets were logged against them.
 - sessions and sets are read only. Preview plan changes with dry_run: true before committing.
+- activities: ride summaries copied from Garmin and intervals.icu by the app's sync (one row per ride; values from intervals.icu when it has them, else Garmin; distance_m and elevation_gain_m in metres, moving_seconds, avg_power/normalized_power in watts). The app shows them; for analysis prefer the intervals_ and garmin_ tools, which have more detail. Don't write to this table: the sync owns it.
 - Strength workouts are usually also recorded on the Garmin watch (garmin_activities, activity_type strength_training): one workout, matched by start time (sessions.started_at); never count it twice. Sets, loads and reps from Spotter; heart rate and calories from Garmin. A Garmin strength session with no Spotter match was done outside the app (e.g. a mobility or hip routine); a Spotter session with no Garmin match just wasn't recorded on the watch.`;
 
 const CALTAL_CONVENTIONS = `CalTal conventions (read only):
@@ -44,17 +50,20 @@ const CALTAL_CONVENTIONS = `CalTal conventions (read only):
 - daily_metrics: one row per day with a weigh-in, a waist measurement or both (either may be null). weight_kg (always kg; 1 kg = 2.2046 lb); source manual/import/shortcut says where the weight came from.
 - waist_cm: waist at the navel, in cm (1 in = 2.54 cm), measured about once a week in the morning with the weigh-in. It's the main measure of the first goal (a flatter stomach): on a slow cut, weight can stall while the waist shrinks. Expect about 0.5-1 cm a month; judge the trend over 3-4 weeks, not week to week (readings vary by about 0.5 cm).`;
 
+// Spotter's coach login: the coach's tools, and the app's activity sync.
+const SPOTTER = {
+  name: "spotter",
+  label: "Spotter (training plan and workout log)",
+  host: env("SPOTTER_PG_HOST") || "aws-0-ca-central-1.pooler.supabase.com",
+  user: "coach.tfmxdbxgqxahsgxckqpl",
+  password: env("SPOTTER_COACH_PASSWORD"),
+  writable: true,
+  conventions: SPOTTER_CONVENTIONS,
+};
+
 function buildServer() {
   const server = new McpServer({ name: "coach", version: "1.0.0" });
-  registerPostgres(server, {
-    name: "spotter",
-    label: "Spotter (training plan and workout log)",
-    host: env("SPOTTER_PG_HOST") || "aws-0-ca-central-1.pooler.supabase.com",
-    user: "coach.tfmxdbxgqxahsgxckqpl",
-    password: env("SPOTTER_COACH_PASSWORD"),
-    writable: true,
-    conventions: SPOTTER_CONVENTIONS,
-  });
+  registerPostgres(server, SPOTTER);
   registerPostgres(server, {
     name: "caltal",
     label: "CalTal (food log, daily nutrition totals, goals, weight)",
@@ -85,6 +94,8 @@ async function authorized(req: Request): Promise<boolean> {
 }
 
 Deno.serve(async (req) => {
+  // The app's activity sync checks its own caller (a signed-in Spotter user).
+  if (new URL(req.url).pathname.endsWith("/sync-activities")) return handleActivitySync(req, SPOTTER);
   if (env("COACH_MCP_TOKEN").length < 32) return new Response("Coach connector isn't configured.", { status: 503 });
   if (!(await authorized(req))) return new Response("Unauthorized", { status: 401 });
   return handler.fetch(req);

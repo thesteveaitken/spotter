@@ -118,17 +118,22 @@ main#main { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
 .mark.done, .mark.todo { color: var(--signal); }
 .mark.open, .mark.missed { color: var(--warn); font-weight: 600; }
 .mark.rest { color: var(--dim); }
-.day .bike { color: var(--signal); }
+.ride-mark { display: inline-flex; color: var(--dim); }   /* planned ride */
+.ride-mark.done { color: var(--signal); }               /* ride done (with ✓) */
 .day.today { border-color: var(--signal); }
 .day.today .day-name { color: var(--signal); }
 .day.on { background: var(--signal); border-color: var(--signal); color: var(--on-signal); }
-.day.on .day-name, .day.on .mark, .day.on .bike { color: var(--on-signal); }
+.day.on .day-name, .day.on .mark, .day.on .ride-mark { color: var(--on-signal); }
 .any-day { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .btn-small.on { border-color: var(--signal); color: var(--signal); }
 .day-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 4px; }
 .day-head .btn-link { color: var(--dim); font-size: 14px; }
 .ride-panel .label { display: flex; align-items: center; gap: 6px; color: var(--signal); }
 #workoutBody > .row-btn, #workoutBody > .panel { margin-bottom: 8px; }
+.ride-panel.done { border-color: var(--signal); }
+.ride-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 0; }
+.ride-stats .num { font-size: 20px; font-weight: 600; }
+.ride-stats .unit { font-size: 14px; color: var(--dim); }
 .done-panel.unfinished { border-color: var(--warn); }
 .done-panel.unfinished .row-main { color: var(--text); }
 .week-row .bike { vertical-align: -2px; color: var(--signal); }

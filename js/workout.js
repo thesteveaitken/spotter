@@ -7,6 +7,7 @@ let selectedDate = todayStr(); // the day shown (local YYYY-MM-DD); the strip sh
 let selectedSessionId = null;  // planned session picked to show in detail; null = the day's own
 let shownSessionId = null;     // planned session shown in detail now (what Start starts), or null
 let weekSessions = [];         // performed sessions in the shown week, oldest first
+let weekActivities = [];       // rides (from Garmin / intervals.icu) in the shown week, oldest first
 let todaySessions = [];        // today's performed sessions: an open one is resumed, finished ones show "done today"
 let resumeDismissed = null;    // id of an open session the person left with "Back to plan" (don't auto-resume it again)
 let weekLoad = 0;              // bumped per week fetch, so a slow older fetch can't overwrite a newer one
@@ -16,6 +17,7 @@ function resetWorkoutState() {
   selectedSessionId = null;
   shownSessionId = null;
   weekSessions = [];
+  weekActivities = [];
   todaySessions = [];
   resumeDismissed = null;
 }
@@ -35,12 +37,26 @@ const sessionsBetween = (from, to) => must(sb.from('sessions')
   .gte('performed_on', from).lte('performed_on', to)
   .order('performed_on').order('started_at'));
 
-// The performed sessions of the selected date's week.
+// The performed sessions and rides of the selected date's week.
 async function loadWeek() {
   const n = ++weekLoad;
   const monday = weekOf(selectedDate);
-  const rows = await sessionsBetween(monday, addDays(monday, 6));
-  if (n === weekLoad) weekSessions = rows;
+  const [rows, acts] = await Promise.all([sessionsBetween(monday, addDays(monday, 6)), activitiesBetween(monday, addDays(monday, 6))]);
+  if (n === weekLoad) { weekSessions = rows; weekActivities = acts; }
+}
+
+// After a sync brought new or changed rides: reload this week's and redraw.
+async function reloadWeekActivities() {
+  const n = weekLoad;
+  const monday = weekOf(selectedDate);
+  try {
+    const acts = await activitiesBetween(monday, addDays(monday, 6));
+    if (n !== weekLoad || live || $('view-workout').hidden) return;
+    weekActivities = acts;
+    renderWorkout();
+  } catch (e) {
+    console.warn('Could not reload rides:', e);
+  }
 }
 
 // Today, from the logo or the menu.
@@ -87,6 +103,7 @@ async function selectDate(date, sessionId = null) {
   selectedSessionId = sessionId;
   if (!sameWeek) {
     weekSessions = [];
+    weekActivities = [];
     renderStrip();
     try {
       await loadWeek();
@@ -133,7 +150,8 @@ function dayInfo(date) {
     else state = 'todo';
     return { p, state, elsewhere };
   });
-  return { performed, items };
+  const activities = weekActivities.filter(a => a.performed_on === date);
+  return { performed, items, activities };
 }
 
 // Planned sessions that can be shown in detail on a date: its own not yet done (or, today,
@@ -179,9 +197,12 @@ function renderWorkout() {
     if (date === today && focus && s.planned_session_id === focus.id) continue;
     parts.push(performedPanel(s));
   }
+  // Rides done that day; a ride planned that day goes with the first of them.
+  const plannedRides = info.items.filter(it => it.state === 'ride').map(it => it.p);
+  info.activities.forEach((a, i) => parts.push(activityPanel(a, i === 0 ? plannedRides : [])));
   if (focus) parts.push(sessionSection(focus, date, info));
   for (const it of info.items) {
-    if (it.state === 'ride') parts.push(ridePanel(it.p));
+    if (it.state === 'ride' && !info.activities.length) parts.push(ridePanel(it.p));
     else if (it.state === 'moved') parts.push(movedRow(it));
   }
   const others = candidates.filter(id => id !== focus?.id).map(find);
@@ -285,6 +306,19 @@ function ridePanel(p) {
     </section>`;
 }
 
+// A ride done (from Garmin / intervals.icu), with the ride planned that day if any.
+function activityPanel(a, planned) {
+  const stats = activityStats(a).map(([v, u]) =>
+    `<span class="stat"><span class="num">${escapeHtml(String(v))}</span>${u ? ` <span class="unit">${escapeHtml(u)}</span>` : ''}</span>`).join('');
+  const plan = planned.map(p => `Planned: ${p.label}${p.notes ? ` · ${p.notes}` : ''}`).join(' · ');
+  return `<section class="panel ride-panel done">
+      <p class="label">${BIKE_ICON} <span aria-hidden="true">✓</span> Ride done${a.indoor ? ' · indoor' : ''}</p>
+      <h2 class="panel-title">${escapeHtml(a.name || (planned[0]?.label ?? 'Ride'))}</h2>
+      <p class="ride-stats">${stats}</p>
+      ${plan ? `<p class="dim">${escapeHtml(plan)}</p>` : ''}
+    </section>`;
+}
+
 // Nothing planned or done on the day. Today also lists what's next.
 function restDay(date) {
   const today = todayStr();
@@ -362,7 +396,8 @@ function renderStrip() {
 // One day of the strip: weekday letter, date, and a mark for what the day holds
 // (always with a spoken label; the marks are symbols, not colour alone).
 function dayCell(date, i, today) {
-  const info = activeBlock ? dayInfo(date) : { performed: weekSessions.filter(s => s.performed_on === date), items: [] };
+  const info = activeBlock ? dayInfo(date)
+    : { performed: weekSessions.filter(s => s.performed_on === date), items: [], activities: weekActivities.filter(a => a.performed_on === date) };
   const fin = info.performed.filter(isFinished);
   const strength = info.items.filter(it => it.state !== 'ride');
   const rides = info.items.filter(it => it.state === 'ride');
@@ -375,13 +410,16 @@ function dayCell(date, i, today) {
       : { todo: it.p.is_optional ? 'optional' : 'planned', missed: 'missed', skipped: 'not done' }[it.state];
     said.push(`${it.p.label} ${what}`);
   }
-  for (const it of rides) said.push(`ride: ${it.p.label}`);
+  for (const a of info.activities) said.push(`ride done: ${activityShort(a)}`);
+  if (!info.activities.length) for (const it of rides) said.push(`ride planned: ${it.p.label}`);
+  const rideDone = info.activities.length > 0;
 
   if (fin.length) { mark = '✓'; cls = 'done'; }
   else if (info.performed.length) { mark = '◐'; cls = 'open'; }
   else if (strength.some(it => it.state === 'todo' && !it.p.is_optional)) { mark = '●'; cls = 'todo'; }
   else if (strength.some(it => it.state === 'todo')) { mark = '○'; cls = 'todo'; }
   else if (strength.some(it => it.state === 'missed')) { mark = '!'; cls = 'missed'; }
+  else if (rideDone) { mark = '✓'; cls = 'done'; }
   else if (!rides.length && (strength.length || inBlock(date))) { mark = '–'; cls = 'rest'; }
   if (!said.length) said.push(inBlock(date) ? 'rest day' : 'nothing planned');
 
@@ -390,7 +428,7 @@ function dayCell(date, i, today) {
   return `<button class="day${on ? ' on' : ''}${date === today ? ' today' : ''}" data-date="${date}" aria-pressed="${on}" aria-label="${escapeHtml(label).replace(/"/g, '&quot;')}">
       <span class="day-name">${DAY_LETTERS[i]}</span>
       <span class="day-num num">${dayStart(date).getDate()}</span>
-      <span class="day-marks"><span class="mark ${cls}">${mark}</span>${rides.length ? BIKE_ICON : ''}</span>
+      <span class="day-marks"><span class="mark ${cls}">${mark}</span>${rideDone || rides.length ? `<span class="ride-mark${rideDone ? ' done' : ''}">${BIKE_ICON}</span>` : ''}</span>
     </button>`;
 }
 

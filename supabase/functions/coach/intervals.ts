@@ -31,7 +31,7 @@ function scrub(value: unknown): unknown {
   return value;
 }
 
-async function intervalsGet(path: string, params: Record<string, string | number | boolean | undefined> = {}): Promise<unknown> {
+export async function intervalsGet(path: string, params: Record<string, string | number | boolean | undefined> = {}): Promise<unknown> {
   if (!baseAllowed) throw new Error(`Refusing intervals.icu base URL ${BASE}: HTTPS only.`);
   const key = Deno.env.get("INTERVALS_API_KEY")?.trim();
   if (!key) throw new Error("intervals.icu isn't configured (no INTERVALS_API_KEY secret).");

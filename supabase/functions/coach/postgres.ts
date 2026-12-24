@@ -32,7 +32,7 @@ export interface PostgresSource {
 const text = (s: string) => ({ content: [{ type: "text" as const, text: s }] });
 const fail = (s: string) => ({ content: [{ type: "text" as const, text: s }], isError: true });
 
-async function connect(src: PostgresSource) {
+export async function connect(src: PostgresSource) {
   const client = new pg.Client({
     host: src.host, port: src.port ?? 5432, database: "postgres",
     user: src.user, password: src.password,

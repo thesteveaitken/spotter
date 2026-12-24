@@ -204,6 +204,42 @@ create index if not exists sets_session on public.sets (session_id);
 create index if not exists sets_user_exercise on public.sets (user_id, exercise_id, completed_at desc);  -- "what did I do last time?"
 
 
+-- ---------------------------------------------------------------------
+-- activities: a summary of each ride (later runs, swims) done outside the
+-- app, copied from Garmin and intervals.icu by the coach function's
+-- activity sync (supabase/functions/coach/activities.ts), which the app
+-- calls when it opens. The app only reads them. One row per ride: a ride
+-- in both sources is matched by start time; values from intervals.icu when
+-- it has them, else Garmin. garmin_id / intervals_id say where it came from.
+-- performed_on is the local date. Units: metres, seconds, watts, kcal.
+-- ---------------------------------------------------------------------
+create table if not exists public.activities (
+  id                uuid primary key default gen_random_uuid(),
+  user_id           uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  sport             text not null check (sport in ('ride')),
+  performed_on      date not null,
+  started_at        timestamptz not null,
+  name              text,
+  indoor            boolean not null default false,
+  moving_seconds    integer,
+  distance_m        integer,
+  elevation_gain_m  integer,
+  avg_hr            smallint,
+  max_hr            smallint,
+  calories          integer,
+  avg_power         smallint,
+  normalized_power  smallint,
+  training_load     smallint,
+  garmin_id         text,
+  intervals_id      text,
+  synced_at         timestamptz not null default now(),
+  check (garmin_id is not null or intervals_id is not null)
+);
+create unique index if not exists activities_garmin on public.activities (user_id, garmin_id) where garmin_id is not null;
+create unique index if not exists activities_intervals on public.activities (user_id, intervals_id) where intervals_id is not null;
+create index if not exists activities_user_date on public.activities (user_id, performed_on);
+
+
 -- =====================================================================
 -- Row Level Security
 -- Subqueries in a policy run under the user's own RLS, so
@@ -217,6 +253,7 @@ alter table public.session_week_changes enable row level security;
 alter table public.planned_exercises  enable row level security;
 alter table public.sessions           enable row level security;
 alter table public.sets               enable row level security;
+alter table public.activities         enable row level security;
 
 -- exercises: read standard + own; write own only.
 drop policy if exists "exercises: read standard + own" on public.exercises;
@@ -296,18 +333,24 @@ create policy "sets: own rows" on public.sets
          or exists (select 1 from public.planned_exercises pe where pe.id = sets.planned_exercise_id))
   );
 
+-- activities: the app only reads them (the activity sync writes them, as the coach login).
+drop policy if exists "activities: read own" on public.activities;
+create policy "activities: read own" on public.activities
+  for select to authenticated
+  using (user_id = (select auth.uid()));
+
 -- Explicit API grants (auto-grant is off). Signed-in users only; anon gets nothing.
 grant select, insert, update, delete on
   public.exercises, public.blocks, public.planned_sessions,
   public.planned_exercises, public.sessions, public.sets
 to authenticated;
-grant select on public.session_week_changes to authenticated;
+grant select on public.session_week_changes, public.activities to authenticated;
 
 -- The secret key (service_role) is used only by scripts/backup.py (read)
 -- and scripts/restore_backup.py (add or reset rows; it never deletes).
 grant select, insert, update on
   public.exercises, public.blocks, public.planned_sessions, public.session_week_changes,
-  public.planned_exercises, public.sessions, public.sets
+  public.planned_exercises, public.sessions, public.sets, public.activities
 to service_role;
 
 

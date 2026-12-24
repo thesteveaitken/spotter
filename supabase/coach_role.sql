@@ -17,6 +17,9 @@
 --   * planned_exercises: read, add, change; delete only when no set was
 --     logged against it (deleting one would unlink those sets, and
 --     History would show them as unplanned).
+--   * activities: read, add, change, delete. The app's activity sync
+--     (supabase/functions/coach/activities.ts) keeps them in line with
+--     Garmin and intervals.icu through this login; the coach only reads.
 --   * Every write keeps ownership consistent: a planned session goes in a
 --     block of the same user, a week change on a planned session of the
 --     same user, a planned exercise in a planned session of
@@ -194,6 +197,25 @@ create policy "coach: delete unlogged planned_exercises" on public.planned_exerc
     and not exists (select 1 from public.sets s where s.planned_exercise_id = planned_exercises.id)
   );
 
+-- activities: written by the activity sync (through this login), linked users' rows only.
+drop policy if exists "coach: read activities" on public.activities;
+create policy "coach: read activities" on public.activities
+  for select to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+drop policy if exists "coach: add activities" on public.activities;
+create policy "coach: add activities" on public.activities
+  for insert to coach
+  with check (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+drop policy if exists "coach: change activities" on public.activities;
+create policy "coach: change activities" on public.activities
+  for update to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user))
+  with check (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+drop policy if exists "coach: delete activities" on public.activities;
+create policy "coach: delete activities" on public.activities
+  for delete to coach
+  using (user_id in (select l.user_id from public.coach_links l where l.role = current_user));
+
 -- sessions, sets: read only.
 drop policy if exists "coach: read sessions" on public.sessions;
 create policy "coach: read sessions" on public.sessions
@@ -216,4 +238,4 @@ grant insert, update on
   public.exercises, public.blocks, public.planned_sessions, public.planned_exercises
 to coach;
 grant delete on public.planned_exercises to coach;
-grant select, insert, update, delete on public.session_week_changes to coach;
+grant select, insert, update, delete on public.session_week_changes, public.activities to coach;

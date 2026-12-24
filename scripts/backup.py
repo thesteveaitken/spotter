@@ -57,6 +57,7 @@ TABLES = {
     "planned_exercises": ["id"],
     "sessions":          ["id"],
     "sets":              ["id"],
+    "activities":        ["id"],
 }
 PAGE = 1000
 

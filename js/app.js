@@ -28,9 +28,11 @@ function showApp(sessionUser) {
     resetLiveState();
     resetHistoryState();
     resetOverviewState();
+    resetActivitiesState();
     show($('view-live'), false);
     showView('workout');
     loadWorkoutView();
+    syncActivities(); // rides from Garmin / intervals.icu; redraws if any changed
   }
 }
 
