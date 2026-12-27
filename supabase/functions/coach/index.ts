@@ -1,6 +1,6 @@
 // The coach connector: one online MCP server (a Supabase Edge Function in
 // Spotter's project) that the coach Project on claude.ai uses to read Garmin,
-// CalTal, Spotter and intervals.icu, and to write Spotter's plan. Each data source is a module
+// CalTal, Spotter and intervals.icu, and to write Spotter's plan and CalTal's food log. Each data source is a module
 // that registers its own tools; add a source by adding a module and its secrets.
 //
 // Access: every request must carry the connector's secret,
@@ -21,6 +21,7 @@
 
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { registerPostgres } from "./postgres.ts";
+import { registerCaltalFoods } from "./caltal.ts";
 import { registerGarmin } from "./garmin.ts";
 import { registerIntervals } from "./intervals.ts";
 import { handleActivitySync } from "./activities.ts";
@@ -43,8 +44,10 @@ const SPOTTER_CONVENTIONS = `Spotter conventions:
 - activities: ride summaries copied from Garmin and intervals.icu by the app's sync (one row per ride; values from intervals.icu when it has them, else Garmin; distance_m and elevation_gain_m in metres, moving_seconds, avg_power/normalized_power in watts). The app shows them; for analysis prefer the intervals_ and garmin_ tools, which have more detail. Don't write to this table: the sync owns it.
 - Strength workouts are usually also recorded on the Garmin watch (garmin_activities, activity_type strength_training): one workout, matched by start time (sessions.started_at); never count it twice. Sets, loads and reps from Spotter; heart rate and calories from Garmin. A Garmin strength session with no Spotter match was done outside the app (e.g. a mobility or hip routine); a Spotter session with no Garmin match just wasn't recorded on the watch.`;
 
-const CALTAL_CONVENTIONS = `CalTal conventions (read only):
-- log_entries: one row per food logged; calories, protein, carbs, fat (g), alcohol (standard drinks), fluid_ml and creatine_g are totals for the entry (serving x quantity). date is the athlete's local date; eaten_at is when it was eaten (null for older imported entries).
+const CALTAL_CONVENTIONS = `CalTal conventions (caltal_sql is read only; log and correct food with the other caltal_ tools):
+- foods: saved foods, amounts per serving, the serving described in the name. owner_id null = standard (shared, can't be changed). notes: optional details.
+- favourites: the athlete's favourite foods.
+- log_entries: one row per food logged (food_id null = a one-off; food_name is as it was when logged); calories, protein, carbs, fat (g), alcohol (standard drinks), fluid_ml and creatine_g are totals for the entry (serving x quantity). date is the athlete's local date; eaten_at is when it was eaten (null for older imported entries).
 - daily_totals: per-day sums of log_entries (calories, protein, carbs, fat, alcohol, fluid_ml, creatine_g, entries).
 - goals: one row per user; calories is a ceiling; null = no goal. weight_kg is a goal weight.
 - daily_metrics: one row per day with a weigh-in, a waist measurement or both (either may be null). weight_kg (always kg; 1 kg = 2.2046 lb); source manual/import/shortcut says where the weight came from.
@@ -61,18 +64,22 @@ const SPOTTER = {
   conventions: SPOTTER_CONVENTIONS,
 };
 
+// CalTal's coach login: general reads, plus the food-logging tools (the only writes).
+const CALTAL = {
+  name: "caltal",
+  label: "CalTal (food log, saved foods, daily nutrition totals, goals, weight)",
+  host: env("CALTAL_PG_HOST"),
+  user: "coach.virurqttoukgzrpdsizs",
+  password: env("CALTAL_COACH_PASSWORD"),
+  writable: false, // for caltal_sql; caltal.ts opens its own read-write transactions
+  conventions: CALTAL_CONVENTIONS,
+};
+
 function buildServer() {
   const server = new McpServer({ name: "coach", version: "1.0.0" });
   registerPostgres(server, SPOTTER);
-  registerPostgres(server, {
-    name: "caltal",
-    label: "CalTal (food log, daily nutrition totals, goals, weight)",
-    host: env("CALTAL_PG_HOST"),
-    user: "coach.virurqttoukgzrpdsizs",
-    password: env("CALTAL_COACH_PASSWORD"),
-    writable: false,
-    conventions: CALTAL_CONVENTIONS,
-  });
+  registerPostgres(server, CALTAL);
+  registerCaltalFoods(server, CALTAL);
   registerGarmin(server);
   registerIntervals(server);
   return server;
