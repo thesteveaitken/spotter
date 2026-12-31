@@ -161,6 +161,7 @@ function stopLive() {
   clearInterval(liveTicker);
   liveTicker = null;
   live = null;
+  stopSound();
   wakeLock?.release().catch(() => {});
   wakeLock = null;
   document.body.classList.remove('live');
@@ -420,14 +421,18 @@ function tick() {
     const s = live.slots[live.idx];
     if (s.timed) bar('timedBar', ms / (s.amount * 1000));
   }
+  const resting = live.phase === 'between' && live.restStartedAt && live.restTarget > 0;
+  restSound(resting ? (now - live.restStartedAt) / 1000 - live.restTarget : null);
   if (live.phase === 'between' && live.restStartedAt) {
     const ms = now - live.restStartedAt;
     if (live.restTarget > 0) {
       const over = ms - live.restTarget * 1000;
+      set('restLabel', over >= 0 ? 'Rest over' : 'Rest');
+      $('restLabel')?.parentElement.classList.toggle('over', over >= 0);
       set('restClock', fmtClock(ms));
-      bar('restBar', ms / (live.restTarget * 1000), over > 0);
-      set('restOf', over > 0 ? `+${fmtClock(over)} over ${fmtSecs(live.restTarget)}` : `of ${fmtSecs(live.restTarget)} planned`);
-      $('restOf')?.classList.toggle('over', over > 0);
+      bar('restBar', ms / (live.restTarget * 1000), over >= 0);
+      set('restOf', over >= 0 ? `+${fmtClock(over)} over ${fmtSecs(live.restTarget)}` : `of ${fmtSecs(live.restTarget)} planned`);
+      $('restOf')?.classList.toggle('over', over >= 0);
     } else {
       set('sinceClock', `${fmtClock(ms)} since last set`);
     }
@@ -595,7 +600,7 @@ function betweenParts(s) {
   const sub = s.timed ? `target time${sideText(s.pe.exercise)}`
     : `${repsUnit(s.pe.exercise)}${s.weight != null ? ` · <span class="num text" data-bind="w">${fmtWeight(s.weight)}</span> ${weightUnit(s.pe.exercise)}` : ''}`;
   const readout = resting
-    ? `<p class="label">Rest</p>
+    ? `<p class="label" id="restLabel">Rest</p>
        <p class="num big-clock signal" id="restClock">0:00</p>
        <div class="bar"><span id="restBar"></span></div>
        <p class="num dim small" id="restOf"></p>`
@@ -742,6 +747,7 @@ function renderList() {
         <button class="icon-btn" data-act="list-close" aria-label="Close">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="${CROSS}"/></svg></button></div>
       <p class="dim small">Tap a done set to edit it. W = warm-up.</p>
+      ${soundToggleHtml()}
       <ol class="list-exs">${rows}</ol>
       <div class="list-foot">
         <button class="btn-primary" data-act="finish">Finish workout</button>
