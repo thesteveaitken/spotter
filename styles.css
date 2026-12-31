@@ -14,8 +14,6 @@
   --on-signal: #0B1F1A;
   --rest: #11302A;          /* readout panel while resting */
   --rest-line: #245448;
-  --over: #33260F;          /* the same panel once the planned rest is up */
-  --over-line: #6B4E1C;
   --warn: #F5B54A;          /* second colour: over rest, guard notes (always with text) */
   --danger: #FF8A8A;
   --font: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
@@ -336,11 +334,12 @@ body.live main#main { padding-bottom: 0; }
 .readout.active { border-color: var(--signal); }
 /* Resting: tinted panel and a large label, so it can't be mistaken for lifting. */
 .readout.resting { background: var(--rest); border-color: var(--rest-line); }
-.readout.resting > .label { font-size: 32px; font-weight: 600; line-height: 1.1; color: var(--signal); }
+.readout.resting > .label { font-size: 26px; font-weight: 600; line-height: 1.1; color: var(--signal); }
 .readout.resting .bar { background: var(--rest-line); }
-.readout.resting.over { background: var(--over); border-color: var(--warn); }
-.readout.resting.over > .label, .readout.resting.over .big-clock { color: var(--warn); }
-.readout.resting.over .bar { background: var(--over-line); }
+/* Planned rest is up: the teal fades back to a plain panel; only the bar and the small "over" line are amber. */
+.readout.resting.over { background: var(--panel); border-color: var(--panel-line); }
+.readout.resting.over > .label { font-size: 18px; font-weight: 400; color: var(--dim); }
+.readout.resting.over .big-clock { color: var(--text); }
 @keyframes readout-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .big-clock { font-size: 104px; font-weight: 600; line-height: 1; }
 .big-num { font-size: 112px; font-weight: 600; line-height: 1; }

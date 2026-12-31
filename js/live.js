@@ -427,7 +427,7 @@ function tick() {
     const ms = now - live.restStartedAt;
     if (live.restTarget > 0) {
       const over = ms - live.restTarget * 1000;
-      set('restLabel', over >= 0 ? 'Rest over' : 'Rest');
+      set('restLabel', over >= 0 ? 'Go when ready' : 'Rest');
       $('restLabel')?.parentElement.classList.toggle('over', over >= 0);
       set('restClock', fmtClock(ms));
       bar('restBar', ms / (live.restTarget * 1000), over >= 0);

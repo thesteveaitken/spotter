@@ -8,10 +8,11 @@ const REST_CUES = [0];
 for (let s = 15; s < 120; s += 10) REST_CUES.push(s);
 const CUE_LATE = 2;             // a cue noticed later than this (app was in the background) is dropped
 const SOUND_KEY = 'spotter-sounds';
-const TONES = {                 // [frequency Hz, start s, length s]; high enough for a phone speaker over music
-  rest: [[988, 0, 0.16], [1319, 0.18, 0.34]],
-  reminder: [[740, 0, 0.16], [740, 0.24, 0.3]],
-};
+// The one sound, for every cue: a sonar ping with two fading echoes, played twice.
+// [start s, length s, volume]; the pitch is high enough for a phone speaker over music.
+const PING_HZ = 1480;
+const PING = [[0, 0.5, 0.9], [0.35, 0.45, 0.4], [0.7, 0.4, 0.18]];
+const TONE = [...PING, ...PING.map(([at, length, volume]) => [at + 1.15, length, volume])];
 
 let soundOn = true;    // the setting; on unless turned off
 try { soundOn = localStorage.getItem(SOUND_KEY) !== 'off'; } catch { /* no storage: stays on */ }
@@ -31,17 +32,16 @@ function unlockSound() {
   return Promise.resolve();
 }
 
-function playTone(kind) {
+function playTone() {
   if (audioCtx?.state !== 'running') return;
   const now = audioCtx.currentTime + 0.02;
-  for (const [freq, at, length] of TONES[kind]) {
+  for (const [at, length, volume] of TONE) {
     const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.value = freq;
+    osc.type = 'sine';
+    osc.frequency.value = PING_HZ;
     gain.gain.setValueAtTime(0, now + at);
-    gain.gain.linearRampToValueAtTime(0.9, now + at + 0.01);
-    gain.gain.setValueAtTime(0.9, now + at + length - 0.08);
-    gain.gain.linearRampToValueAtTime(0, now + at + length); // fades, so it doesn't click
+    gain.gain.linearRampToValueAtTime(volume, now + at + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + at + length); // rings out
     osc.connect(gain).connect(audioCtx.destination);
     osc.start(now + at);
     osc.stop(now + at + length);
@@ -55,7 +55,7 @@ function restSound(over) {
   lastRestOver = over;
   if (over == null || before == null || !soundOn) return;
   const cue = REST_CUES.findLast(c => before < c && over >= c);
-  if (cue != null && over - cue <= CUE_LATE) playTone(cue === 0 ? 'rest' : 'reminder');
+  if (cue != null && over - cue <= CUE_LATE) playTone();
 }
 
 // The workout has ended or been left: let go of the audio.
@@ -75,7 +75,7 @@ function setSound(on) {
     b.setAttribute('aria-checked', String(on));
     b.querySelector('.sound-state').textContent = on ? 'On' : 'Off';
   });
-  if (on) unlockSound().then(() => playTone('rest')); // hear it, to check the volume
+  if (on) unlockSound().then(() => playTone()); // hear it, to check the volume
 }
 
 $('menuSound').innerHTML = soundToggleHtml();
