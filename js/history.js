@@ -102,11 +102,11 @@ async function openPastSession(id, from = 'history') {
   try {
     [sets, planned] = await Promise.all([
       must(sb.from('sets')
-        .select('id, session_id, exercise_id, planned_exercise_id, set_number, weight_lbs, reps, duration_seconds, is_warmup, completed_at, exercise:exercises(name, measure, equipment, per_side)')
+        .select('id, session_id, exercise_id, planned_exercise_id, set_number, weight_lbs, reps, duration_seconds, is_warmup, completed_at, exercise:exercises(*)')
         .eq('session_id', id).order('completed_at')),
       s.planned_session_id
         ? must(sb.from('planned_exercises')
-          .select('id, planned_session_id, sort_order, sets, rep_min, rep_max, superset_group, exercise:exercises(name, measure, equipment, per_side)')
+          .select('id, planned_session_id, sort_order, sets, rep_min, rep_max, superset_group, exercise:exercises(*)')
           .eq('planned_session_id', s.planned_session_id).order('sort_order'))
         : Promise.resolve([]),
     ]);
@@ -159,9 +159,9 @@ function renderPast(s, sets, planned) {
 
 function pastRow(ex, sets, pe, tag) {
   const timed = ex.measure === 'time';
-  const unit = ex.equipment === 'dumbbell' ? 'lb each' : 'lb';
+  const unit = weightUnit(ex);
   const plan = pe
-    ? `Plan ${pe.sets} × ${pe.rep_min === pe.rep_max ? fmtAmount(pe.rep_min, timed) : `${fmtAmount(pe.rep_min, timed)}–${fmtAmount(pe.rep_max, timed)}`}${timed ? '' : ' reps'}`
+    ? `Plan ${pe.sets} × ${pe.rep_min === pe.rep_max ? fmtAmount(pe.rep_min, timed) : `${fmtAmount(pe.rep_min, timed)}–${fmtAmount(pe.rep_max, timed)}`}${timed ? sideText(ex) : ` ${repsUnit(ex)}`}`
     : 'Not in the plan';
   const chips = sets.map(x => {
     const amt = fmtAmount((timed ? x.duration_seconds : x.reps) ?? 0, timed);
@@ -174,7 +174,6 @@ function pastRow(ex, sets, pe, tag) {
     <div class="ex-head">
       ${tag ? `<span class="tag">${tag}</span>` : ''}
       <span class="ex-name">${escapeHtml(ex.name)}</span>
-      ${ex.per_side ? '<span class="per">per side</span>' : ''}
     </div>
     <p class="dim">${escapeHtml(plan)}${anyWeight ? ` · weights in ${unit}` : ''}</p>
     ${sets.length ? `<div class="chip-sets">${chips}</div>` : '<p class="dim">Not done</p>'}

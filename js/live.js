@@ -445,7 +445,6 @@ async function keepAwake() {
 document.addEventListener('visibilitychange', () => { if (live && !document.hidden) keepAwake(); });
 
 // ---------- Rendering ----------
-const unitFor = pe => (pe.exercise.equipment === 'dumbbell' ? 'lb each' : 'lb');
 const amountText = s => (s.timed ? fmtSecs(s.amount) : String(s.amount));
 
 function renderLive() {
@@ -457,7 +456,7 @@ function renderLive() {
     ${liveHeaderHtml(cur)}
     <p id="saveState" class="save-state" role="status" hidden></p>
     ${parts.panel}
-    <section class="panel readout${live.phase === 'lifting' ? ' active' : ''}" aria-live="off">${parts.readout}</section>
+    <section class="panel readout${live.phase === 'lifting' ? ' active' : parts.resting ? ' resting' : ''}" aria-live="off">${parts.readout}</section>
     ${parts.context}
     <div class="live-actions">${parts.actions}</div>`;
   renderSaveState();
@@ -525,7 +524,7 @@ function exercisePanel(s, lead) {
     ? `<button class="btn-small" data-act="skip-warmup">Skip warm-up${wuLeft > 1 ? 's' : ''}</button>` : '';
   return `<section class="panel ex-panel">
       <div class="ex-panel-top"><p class="label signal">${escapeHtml(head)}</p>${skip}</div>
-      <h2 class="live-name">${escapeHtml(s.pe.exercise.name)}${s.pe.exercise.per_side ? ' <span class="per">per side</span>' : ''}</h2>
+      <h2 class="live-name">${infoButton(s.pe)}</h2>
       ${cues.length ? `<p class="ex-cues${flag ? ' flag' : ''}">${cues.map(escapeHtml).join(' · ')}</p>` : ''}
       ${controlsHtml(s, 'cur')}
     </section>`;
@@ -533,9 +532,9 @@ function exercisePanel(s, lead) {
 
 function controlsHtml(s, ref) {
   const cells = [];
-  if (s.weight != null) cells.push(stepRow(ref, 'w', fmtWeight(s.weight), unitFor(s.pe), 'weight'));
+  if (s.weight != null) cells.push(stepRow(ref, 'w', fmtWeight(s.weight), weightUnit(s.pe.exercise), 'weight'));
   // A set being edited is already done: its time is what was recorded, not a target.
-  cells.push(stepRow(ref, 'a', amountText(s), s.timed ? (ref === 'edit' ? 'time' : 'target') : 'reps', s.timed ? 'time' : 'reps'));
+  cells.push(stepRow(ref, 'a', amountText(s), s.timed ? `${ref === 'edit' ? 'time' : 'target'}${sideText(s.pe.exercise)}` : repsUnit(s.pe.exercise), s.timed ? 'time' : 'reps'));
   return `<div class="controls" style="grid-template-columns: repeat(${cells.length}, minmax(0, 1fr))">${cells.join('')}</div>`;
 }
 
@@ -569,8 +568,9 @@ function doneSetHtml(i) {
   const what = `${p.weight != null ? `${fmtWeight(p.weight)} × ` : ''}${amountText(p)}`;
   const name = p.pe.exercise.name;
   return `<div class="context">
-      <div class="grow-x"><p class="label">Previous set</p>
-        <p class="context-line"><span class="num text">${escapeHtml(what)}</span>${time} · ${escapeHtml(name)} ${setShort(p)}</p></div>
+      <div class="grow-x"><p class="label">Previous · ${setShort(p)}</p>
+        <p class="context-line"><span class="num text">${escapeHtml(what)}</span>${time}</p>
+        <p class="context-line">${escapeHtml(name)}</p></div>
       <button class="icon-btn" data-act="edit" data-i="${i}" aria-label="Edit previous set">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>
       </button>
@@ -592,8 +592,8 @@ const CROSS = 'M6 6l12 12M18 6L6 18';
 
 function betweenParts(s) {
   const resting = live.restTarget > 0 && live.prevIdx != null;
-  const sub = s.timed ? 'target time'
-    : `reps${s.weight != null ? ` · <span class="num text" data-bind="w">${fmtWeight(s.weight)}</span> ${unitFor(s.pe)}` : ''}`;
+  const sub = s.timed ? `target time${sideText(s.pe.exercise)}`
+    : `${repsUnit(s.pe.exercise)}${s.weight != null ? ` · <span class="num text" data-bind="w">${fmtWeight(s.weight)}</span> ${weightUnit(s.pe.exercise)}` : ''}`;
   const readout = resting
     ? `<p class="label">Rest</p>
        <p class="num big-clock signal" id="restClock">0:00</p>
@@ -605,6 +605,7 @@ function betweenParts(s) {
        ${live.prevIdx != null ? '<p class="num dim small" id="sinceClock"></p>' : ''}`;
   const lead = live.prevIdx == null ? 'First' : resting ? 'Up next' : 'Up next · no rest';
   return {
+    resting,
     panel: exercisePanel(s, lead),
     readout,
     context: previousSetHtml(),
@@ -620,7 +621,7 @@ function liftingParts(s) {
        <p class="num dim small">of <span data-bind="a">${fmtSecs(s.amount)}</span></p>`
     : `<p class="label">Target</p>
        <p class="num big-num signal" data-bind="a">${s.amount}</p>
-       <p class="dim">reps${s.weight != null ? ` · <span class="num text" data-bind="w">${fmtWeight(s.weight)}</span> ${unitFor(s.pe)}` : ''}</p>
+       <p class="dim">${repsUnit(s.pe.exercise)}${s.weight != null ? ` · <span class="num text" data-bind="w">${fmtWeight(s.weight)}</span> ${weightUnit(s.pe.exercise)}` : ''}</p>
        <p class="dim small">Set time <span class="num text" id="setClock">0:00</span></p>`;
   return {
     panel: exercisePanel(s, 'Lifting'),

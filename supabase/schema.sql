@@ -34,6 +34,12 @@
 -- duration_seconds, e.g. Plank). load_increment is how much weight to add
 -- when the progression rule says "go up". shoulder_note is a warning or
 -- cue the app shows with the exercise.
+-- per_side: true = weight/reps are per arm or leg (the app then shows
+-- "reps / leg"); false = reps are the total.
+-- dumbbells: how many are held at once, 1 or 2 (null if not a dumbbell
+-- exercise). weight_lbs is always the weight of one dumbbell.
+-- gear: what else it needs, e.g. {bench,"squat stands"} (bands come from
+-- equipment). how_to: two or three plain sentences for the details sheet.
 -- ---------------------------------------------------------------------
 create table if not exists public.exercises (
   id              uuid primary key default gen_random_uuid(),
@@ -45,8 +51,14 @@ create table if not exists public.exercises (
   per_side        boolean not null default false,   -- true = weight/reps logged per arm or leg
   load_increment  numeric(5,2) not null default 5,
   shoulder_note   text,
+  dumbbells       smallint check (dumbbells in (1, 2)),
+  gear            text[],
+  how_to          text,
   created_at      timestamptz not null default now()
 );
+alter table public.exercises add column if not exists dumbbells smallint check (dumbbells in (1, 2));
+alter table public.exercises add column if not exists gear text[];
+alter table public.exercises add column if not exists how_to text;
 -- One standard exercise per name (lets the seed below skip existing rows).
 create unique index if not exists exercises_standard_name on public.exercises (name) where user_id is null;
 
@@ -367,7 +379,7 @@ insert into public.exercises (user_id, name, equipment, pattern, measure, per_si
   (null, 'Romanian Deadlift',               'barbell',    'hinge',           'reps', false, 5,   'Moderate load; stop if low back complains'),
   (null, 'Barbell Hip Thrust',              'barbell',    'hinge',           'reps', false, 10,  null),
   (null, 'Bulgarian Split Squat',           'dumbbell',   'lunge',           'reps', true,  5,   null),
-  (null, 'Walking Lunge',                   'dumbbell',   'lunge',           'reps', false, 5,   null),
+  (null, 'Walking Lunge',                   'dumbbell',   'lunge',           'reps', true,  5,   null),
   (null, 'Flat Dumbbell Bench Press',       'dumbbell',   'push_horizontal', 'reps', false, 5,   'Stop 3+ reps short of failure; pain <=3/10'),
   (null, 'Barbell Floor Press',             'barbell',    'push_horizontal', 'reps', false, 5,   'Stop 3+ reps short of failure; pain <=3/10'),
   (null, 'Seated Dumbbell Overhead Press',  'dumbbell',   'push_vertical',   'reps', false, 5,   'Keep light; pain <=3/10'),
@@ -380,7 +392,56 @@ insert into public.exercises (user_id, name, equipment, pattern, measure, per_si
   (null, 'Dumbbell Triceps Kickback',       'dumbbell',   'arms',            'reps', true,  2.5, null),
   (null, 'Lying Dumbbell Triceps Extension','dumbbell',   'arms',            'reps', false, 2.5, 'Avoid overhead variations'),
   (null, 'Standing Calf Raise',             'dumbbell',   'calves',          'reps', false, 5,   null),
-  (null, 'Dead Bug',                        'bodyweight', 'core',            'reps', false, 0,   null),
+  (null, 'Dead Bug',                        'bodyweight', 'core',            'reps', true,  0,   null),
   (null, 'Plank',                           'bodyweight', 'core',            'time', false, 0,   null),
   (null, 'Hip Mobility Warm-up',            'bodyweight', 'mobility',        'time', false, 0,   'Hip flexor stretch, 90/90, glute bridges, ~5 min')
 on conflict (name) where user_id is null do nothing;
+
+-- Details of the standard exercises (added 2026-12-31): per side or total,
+-- how many dumbbells, other gear, how to do it. Re-running sets these again,
+-- so change them here. The mobility warm-ups have no how_to.
+update public.exercises e
+set per_side = d.per_side, dumbbells = d.dumbbells, gear = d.gear, how_to = d.how_to
+from (values
+  ('Back Squat', false, null::smallint, '{"squat stands"}'::text[],
+   'Bar across the upper back, feet about shoulder width. Brace, sit down between the hips with knees following the toes, then drive up through the whole foot.'),
+  ('Goblet Squat', false, 1, null,
+   'Hold one dumbbell upright against the chest with both hands. Sit down between the hips with elbows inside the knees and chest up, then drive up through the whole foot.'),
+  ('Romanian Deadlift', false, null, null,
+   'Start standing with the bar at the thighs, knees slightly bent. Push the hips back and slide the bar down the legs with a flat back until the hamstrings are tight, then drive the hips forward.'),
+  ('Barbell Hip Thrust', false, null, '{bench}',
+   'Upper back on the edge of the bench, bar over the hips (use padding), feet flat. Drive the hips up until the body is level from shoulders to knees, squeeze the glutes, then lower.'),
+  ('Bulgarian Split Squat', true, 2, '{bench}',
+   'A dumbbell in each hand, back foot on the bench, front foot well forward. Lower straight down until the front thigh is about level, then push up through the front foot. Finish one leg, then switch.'),
+  ('Walking Lunge', true, 2, null,
+   'A dumbbell in each hand. Step forward and lower until the back knee is just above the floor, then push through the front foot into the next step. Alternate legs.'),
+  ('Flat Dumbbell Bench Press', false, 2, '{bench}',
+   'Lie flat with shoulder blades pulled together and a dumbbell in each hand. Lower beside the chest with elbows about 45 degrees from the body, then press up.'),
+  ('Barbell Floor Press', false, null, null,
+   'Lie on the floor with the bar over the chest. Lower until the upper arms rest lightly on the floor, pause, then press up. Keep elbows about 45 degrees from the body.'),
+  ('Seated Dumbbell Overhead Press', false, 2, '{bench}',
+   'Sit tall with a dumbbell in each hand at shoulder height, elbows slightly in front of the body. Press up without arching the back, then lower under control.'),
+  ('One-Arm Dumbbell Row', true, 1, '{bench}',
+   'One hand and knee on the bench, back flat, dumbbell in the other hand. Pull the elbow toward the hip, then lower until the arm is straight. Finish one arm, then switch.'),
+  ('Barbell Bent-Over Row', false, null, null,
+   'Hinge at the hips with a flat back, bar hanging at arm''s length. Pull the bar to the lower ribs, then lower without letting the back move.'),
+  ('Chest-Supported Dumbbell Row', false, 2, '{bench}',
+   'Lie chest down on a raised bench with a dumbbell in each hand. Pull the elbows back toward the hips, squeeze the shoulder blades, then lower until the arms are straight.'),
+  ('Dumbbell Lateral Raise', false, 2, null,
+   'A light dumbbell in each hand, elbows slightly bent. Raise out to the sides and slightly forward, no higher than the shoulders, then lower slowly.'),
+  ('Dumbbell Curl', false, 2, null,
+   'A dumbbell in each hand, palms forward, elbows by the sides. Curl up without swinging, then lower until the arms are straight.'),
+  ('Hammer Curl', false, 2, null,
+   'A dumbbell in each hand, palms facing each other, elbows by the sides. Curl up without swinging, then lower until the arms are straight.'),
+  ('Dumbbell Triceps Kickback', true, 1, null,
+   'Hinge forward with a flat back and the upper arm level beside the body. Straighten the elbow behind you, pause, then bend back to 90 degrees. Finish one arm, then switch.'),
+  ('Lying Dumbbell Triceps Extension', false, 2, '{bench}',
+   'Lie flat with a dumbbell in each hand, arms straight above the shoulders, palms facing each other. Bend only at the elbows to lower beside the head, then straighten.'),
+  ('Standing Calf Raise', false, 2, null,
+   'A dumbbell in each hand, standing tall. Rise as high as possible onto the balls of the feet, pause, then lower slowly.'),
+  ('Dead Bug', true, null, null,
+   'Lie on your back, arms up, knees bent over the hips. Lower one arm and the opposite leg toward the floor with the low back pressed down, return, then switch sides.'),
+  ('Plank', false, null, null,
+   'Forearms on the floor, elbows under the shoulders, body in one straight line. Squeeze the glutes and abs and keep breathing.')
+) as d (name, per_side, dumbbells, gear, how_to)
+where e.user_id is null and e.name = d.name;

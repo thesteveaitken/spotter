@@ -22,6 +22,7 @@ function showApp(sessionUser) {
     // Token refreshes also fire auth events; only reload data for a new user.
     // Each file clears its own state, so one person's data never shows for the next.
     // New per-user state goes in that file's reset function.
+    resetExerciseState();
     resetPlanState();
     resetProgressionState();
     resetWorkoutState();

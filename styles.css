@@ -12,6 +12,8 @@
   --dim: #9BA6AF;
   --signal: #6EE7C8;
   --on-signal: #0B1F1A;
+  --rest: #11302A;          /* readout panel while resting */
+  --rest-line: #245448;
   --warn: #F5B54A;          /* second colour: over rest, guard notes (always with text) */
   --danger: #FF8A8A;
   --font: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
@@ -166,7 +168,7 @@ main#main { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
 }
 .ex p { margin: 4px 0 0; font-size: 14px; }
 .ex-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.ex-name { font-size: 17px; font-weight: 600; line-height: 1.25; }
+.ex-name { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.25; }
 .tag {
   font-family: var(--mono);
   font-size: 13px;
@@ -174,7 +176,6 @@ main#main { max-width: 640px; margin: 0 auto; padding: 0 16px 120px; }
   color: var(--signal);
   min-width: 2em;
 }
-.per { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
 .ex-target { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 6px; font-size: 20px; }
 .ex-target .num { font-weight: 600; }
 .ex-target .at, .ex-target .unit { font-size: 14px; color: var(--dim); }
@@ -281,9 +282,9 @@ body.live main#main { padding-bottom: 0; }
 .ex-panel { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; }
 .ex-panel-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 20px; }
 .ex-panel-top .btn-small { flex: 0 0 auto; }
-.live-name { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.live-view .per { font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
-.ex-cues { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-name { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; } /* long names wrap: the readout gives up the space */
+/* Two lines at most; the details sheet (tap the name) has all of it. */
+.ex-cues { font-size: 13px; color: var(--dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ex-cues.flag { color: var(--warn); }
 .controls { display: grid; gap: 12px; margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--panel-line); }
 .sheet .controls { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -325,14 +326,19 @@ body.live main#main { padding-bottom: 0; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 4px;
+  padding: 8px 16px; /* tight, so a two-line name and notes still fit on one screen */
   text-align: center;
   animation: readout-in 0.18s ease-out;
 }
 .readout.active { border-color: var(--signal); }
+/* Resting: tinted panel and a large label, so it can't be mistaken for lifting. */
+.readout.resting { background: var(--rest); border-color: var(--rest-line); }
+.readout.resting > .label { font-size: 32px; font-weight: 600; line-height: 1.1; color: var(--signal); }
+.readout.resting .bar { background: var(--rest-line); }
 @keyframes readout-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .big-clock { font-size: 104px; font-weight: 600; line-height: 1; }
-.big-num { font-size: 120px; font-weight: 600; line-height: 1; }
+.big-num { font-size: 112px; font-weight: 600; line-height: 1; }
 .readout > .label { font-size: 18px; letter-spacing: 0.1em; }
 .readout .dim { font-size: 16px; }
 .readout .small { font-size: 14px; }
@@ -343,7 +349,7 @@ body.live main#main { padding-bottom: 0; }
 
 /* Zone 5: context line (previous set / last session) */
 .context {
-  min-height: 56px;
+  min-height: 72px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -578,3 +584,27 @@ body.live main#main { padding-bottom: 0; }
 .wordmark .home-btn { font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
 .logo { width: 24px; height: 24px; flex: 0 0 auto; }
 .logo-lg { display: block; width: 72px; height: 72px; margin-bottom: 16px; }
+
+/* ---------- Exercise details and equipment (js/exercise.js) ---------- */
+.info-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  position: relative;
+}
+.info-btn::after { content: ""; position: absolute; inset: -10px -8px; } /* bigger tap area */
+.info-icon { vertical-align: -2px; color: var(--dim); }
+.info-sheet { gap: 18px; }
+.info-sheet p, .info-sheet ul { margin: 6px 0 0; }
+.info-sheet ul { padding-left: 20px; }
+.info-sheet li + li { margin-top: 4px; }
+.video-link { display: flex; align-items: center; justify-content: center; min-height: 56px; color: var(--text); text-decoration: none; }
+.gear { margin-bottom: 8px; padding: 12px 14px; }
+.gear dl { margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+.gear dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.gear dt { color: var(--dim); }
+.gear dd { margin: 0; }
+.gear .num { font-weight: 600; }

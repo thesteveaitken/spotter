@@ -255,7 +255,7 @@ function sessionSection(s, date, info) {
       <p class="session-meta"><span>${escapeHtml(meta)}</span><span class="num">~${estimateMinutes(list, targets)} min</span></p>
       ${s.notes ? `<p class="dim">${escapeHtml(s.notes)}</p>` : ''}
     </section>
-    ${done ? donePanel(done) : ''}
+    ${done ? donePanel(done) : gearPanel(list, targets)}
     <ol class="ex-list">${list.map(pe => exerciseRow(pe, targets.get(pe.id), list)).join('')}</ol>
     ${done ? '<button class="btn-quiet again-btn" data-start-again>Do it again</button>' : ''}`;
 }
@@ -436,7 +436,7 @@ function exerciseRow(pe, t, list) {
   const ex = pe.exercise;
   const timed = ex.measure === 'time';
   const tag = supersetTag(pe, list);
-  const unit = ex.equipment === 'dumbbell' ? 'lb each' : 'lb';
+  const unit = weightUnit(ex);
   const load = t.load != null ? ` <span class="nowrap"><span class="at">@</span> <span class="num">${fmtWeight(t.load)}</span> <span class="unit">${unit}</span></span>` : '';
   const cues = [
     pe.target_rir != null ? `Stop with ${pe.target_rir} in the tank` : '',
@@ -447,11 +447,10 @@ function exerciseRow(pe, t, list) {
   return `<li class="ex">
     <div class="ex-head">
       ${tag ? `<span class="tag">${tag}</span>` : ''}
-      <span class="ex-name">${escapeHtml(ex.name)}</span>
-      ${ex.per_side ? '<span class="per">per side</span>' : ''}
+      <h3 class="ex-name">${infoButton(pe)}</h3>
     </div>
     <div class="ex-target">
-      <span><span class="num">${fmtAmounts(t.amounts, timed)}</span>${timed ? '' : ' <span class="unit">reps</span>'}${load}</span>
+      <span><span class="num">${fmtAmounts(t.amounts, timed)}</span><span class="unit">${timed ? sideText(ex) : ` ${repsUnit(ex)}`}</span>${load}</span>
       ${pe.rest_seconds ? `<span class="rest">rest <span class="num">${fmtSecs(pe.rest_seconds)}</span></span>` : ''}
     </div>
     ${t.notes.map(n => `<p class="ex-flag">${escapeHtml(n)}</p>`).join('')}
